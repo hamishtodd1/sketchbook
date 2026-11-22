@@ -88,6 +88,8 @@ bool Editor::Open(const std::string& folder, App* app, std::string* error) {
                                   " -v error -select_streams a -show_entries stream=index"
                                   " -of csv=p=0 " + proc::Quote(camera_)).empty();
   }
+  // Made in VR with the camera matched: the video is mixed reality.
+  if (OpenMixed()) TraceLog(LOG_INFO, "EDIT: mixed reality, the screen %dx%d", screenWidth_, screenHeight_);
   OpenFace();
   if (cameraSound_) {
     // Made off the frame loop: an hour of it takes a while.
@@ -124,6 +126,7 @@ void Editor::Close() {
     soundLoaded_ = false;
   }
   if (render_.on) StopRender(false);
+  CloseMixed();
   CloseFace();
 }
 
@@ -1034,7 +1037,9 @@ void Editor::Update() {
       StopRender(false);
       return;
     }
-    SetScreenOverride(kVideoWidth, kVideoHeight);
+    // In mixed reality the canvas is laid out as the headset's screen had it.
+    if (mixed_) SetScreenOverride(screenWidth_, screenHeight_);
+    else SetScreenOverride(kVideoWidth, kVideoHeight);
     playhead_ = std::min(render_.frame / kVideoRate, edit_.Duration());
     Show();
     return;
@@ -1044,7 +1049,8 @@ void Editor::Update() {
   // and what a press on the monitor is measured against.
   const Rectangle monitorRect = Monitor();
   EnsureTarget(&monitor_, static_cast<int>(monitorRect.width), static_cast<int>(monitorRect.height));
-  SetScreenOverride(monitor_.width, monitor_.height);
+  if (mixed_) SetScreenOverride(screenWidth_, screenHeight_);
+  else SetScreenOverride(monitor_.width, monitor_.height);
 
   const bool   ctrl = IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL);
   const bool   shift = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
@@ -1071,6 +1077,10 @@ void Editor::Update() {
   if (ctrl && IsKeyPressed(KEY_Z)) StepUndo(/*redo=*/shift);
   if (ctrl && IsKeyPressed(KEY_Y)) StepUndo(/*redo=*/true);
   if (ctrl && IsKeyPressed(KEY_R)) StartRender();
+  // The phone's picture a frame later or earlier (Shift: a tenth of a second),
+  // to put right how far behind the room it runs.
+  if (IsKeyPressed(KEY_LEFT_BRACKET)) NudgeLag(shift ? -0.1 : -1.0 / 60.0);
+  if (IsKeyPressed(KEY_RIGHT_BRACKET)) NudgeLag(shift ? 0.1 : 1.0 / 60.0);
 
   const Vector2 mouse = GetMousePosition();
   bool          consumed = false;
@@ -1108,7 +1118,9 @@ void Editor::Update() {
       viewStart_ = at - (mouse.x - Track().x) / pxPerSecond_;
     }
   } else if (!consumed) {
-    HandleMonitor();
+    // The monitor's handles move the canvas within the frame, which mixed
+    // reality does not do: the screen is where it stood.
+    if (!mixed_) HandleMonitor();
   }
 
   if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && overPanel && !consumed) {

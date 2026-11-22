@@ -30,6 +30,11 @@ struct Devices {
 // none of them.
 Devices Find();
 
+// The camera a recording would use, as ffmpeg's input arguments -- the test
+// picture under SKETCHBOOK_TEST_CAPTURE, so a test turns no real camera on.
+// Empty if there is none. What matching the camera to the room watches.
+std::string CameraInput();
+
 // The wall clock now, in seconds since 1970, as the capture's stamps are.
 double WallClock();
 

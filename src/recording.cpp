@@ -24,11 +24,38 @@ void WriteLines(std::FILE* file, const std::vector<std::string>& lines) {
 
 }  // namespace
 
+namespace {
+bool Same(const xr::Pose& a, const xr::Pose& b) {
+  return std::equal(a.position, a.position + 3, b.position) &&
+         std::equal(a.orientation, a.orientation + 4, b.orientation);
+}
+bool Same(const xr::Body& a, const xr::Body& b) {
+  if (a.head != b.head || a.hand != b.hand || !Same(a.headPose, b.headPose) ||
+      !Same(a.screen, b.screen) || a.screenSize[0] != b.screenSize[0] ||
+      a.screenSize[1] != b.screenSize[1]) {
+    return false;
+  }
+  for (int j = 0; j < xr::kJoints && a.hand; ++j) {
+    if (!Same(a.joints[j], b.joints[j])) return false;
+  }
+  return true;
+}
+void WritePose(std::FILE* file, const xr::Pose& pose) {
+  std::fprintf(file, " %.5g %.5g %.5g %.5g %.5g %.5g %.5g", pose.position[0], pose.position[1],
+               pose.position[2], pose.orientation[0], pose.orientation[1], pose.orientation[2],
+               pose.orientation[3]);
+}
+void ReadPose(std::istream& in, xr::Pose* pose) {
+  in >> pose->position[0] >> pose->position[1] >> pose->position[2] >> pose->orientation[0] >>
+      pose->orientation[1] >> pose->orientation[2] >> pose->orientation[3];
+}
+}  // namespace
+
 bool View::operator==(const View& o) const {
   return centreX == o.centreX && centreY == o.centreY && zoom == o.zoom && width == o.width &&
          height == o.height && pointerX == o.pointerX && pointerY == o.pointerY &&
          held == o.held && pressed == o.pressed && focus == o.focus && caret == o.caret && built == o.built &&
-         typed == o.typed;
+         typed == o.typed && Same(body, o.body);
 }
 
 std::vector<std::string> SplitLines(const std::string& text) {
@@ -166,6 +193,17 @@ void Recorder::Frame(double time, const std::string& canvas, const View& view) {
     for (int box : view.built) std::fprintf(file_, " %d", box);
     std::fputc('\n', file_);
   }
+  // In VR: the head, the screen and its size, then whether the hand was seen
+  // and, if it was, its 26 joints. A tenth of a millimetre is plenty.
+  if (view.body.head) {
+    std::fputs("v", file_);
+    WritePose(file_, view.body.headPose);
+    WritePose(file_, view.body.screen);
+    std::fprintf(file_, " %.5g %.5g %d", view.body.screenSize[0], view.body.screenSize[1],
+                 view.body.hand ? 1 : 0);
+    for (int j = 0; j < xr::kJoints && view.body.hand; ++j) WritePose(file_, view.body.joints[j]);
+    std::fputc('\n', file_);
+  }
   if (changed) {
     const Change change = Difference(lines_, lines);
     std::fprintf(file_, "d %d %d %zu\n", change.from, change.removed, change.added.size());
@@ -239,6 +277,16 @@ bool Recording::Load(const std::string& folder, std::string* error) {
       frame.view.pressed = (held & 4) != 0;
       std::getline(fields >> std::ws, frame.view.caret);
       frames_.push_back(std::move(frame));
+    } else if (line.rfind("v ", 0) == 0 && !frames_.empty()) {
+      xr::Body&          body = frames_.back().view.body;
+      std::istringstream fields(line.substr(2));
+      int                hand = 0;
+      ReadPose(fields, &body.headPose);
+      ReadPose(fields, &body.screen);
+      fields >> body.screenSize[0] >> body.screenSize[1] >> hand;
+      body.hand = hand != 0;
+      for (int j = 0; j < xr::kJoints && body.hand; ++j) ReadPose(fields, &body.joints[j]);
+      body.head = !fields.fail();
     } else if (line.rfind("b ", 0) == 0 && !frames_.empty()) {
       std::istringstream fields(line.substr(2));
       for (int box = 0; fields >> box;) frames_.back().view.built.push_back(box);

@@ -1,0 +1,102 @@
+// VR: the canvas as a screen standing in the room, seen over the headset's
+// passthrough, and a laser from the right index finger that is the pointer.
+//
+// Desktop VR only -- a headset on a cable to this machine, through whatever
+// OpenXR runtime its software registers (Meta Quest Link's, for a Quest). The
+// window goes on showing the canvas as it always has; VR is a second place the
+// same frame is shown, and a second way of pointing at it. The keyboard is the
+// keyboard.
+//
+// No raylib here: it is drawn with the window's own OpenGL context, and the
+// app hands it the window's size and takes back where the pointer is.
+#pragma once
+
+#include <memory>
+#include <string>
+
+namespace sb::xr {
+
+// A place and a facing in the room: metres, then a unit quaternion (x y z w).
+struct Pose {
+  float position[3] = {0.0f, 0.0f, 0.0f};
+  float orientation[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+};
+
+// Where you are this frame, for a recording to keep: the head (between the
+// eyes, looking down its -z), the right hand's joints in OpenXR's order (wrist
+// is 1, the index tip 10), and where the screen stands. All in the room.
+inline constexpr int kJoints = 26;
+struct Body {
+  bool  head = false;
+  Pose  headPose;
+  bool  hand = false;
+  Pose  joints[kJoints];
+  Pose  screen;
+  float screenSize[2] = {0.0f, 0.0f};   // metres
+};
+
+// Where the laser says the pointer is this frame, in the window's pixels.
+struct Pointer {
+  bool  aimed = false;      // the hand is tracked and the laser meets the screen's plane
+  bool  onScreen = false;   // ...inside the screen
+  float x = 0.0f, y = 0.0f;
+  bool  pinched = false;    // thumb on index finger: the button, held
+};
+
+class Session {
+ public:
+  Session();
+  ~Session();
+  Session(const Session&) = delete;
+  Session& operator=(const Session&) = delete;
+
+  // With the window made and its GL context current. False, and why, if there
+  // is no runtime, no headset, or it will not draw with OpenGL. `notes` gets
+  // what it could not have -- passthrough, hand tracking -- which it does
+  // without rather than failing.
+  bool Start(std::string* error, std::string* notes);
+  // Gives everything back, on the GPU and to the runtime.
+  void Stop();
+  // Showing in the headset: started, and the runtime has said to begin. Until
+  // then, and whenever the headset is taken off, there is nothing to wait for.
+  bool Running() const;
+  // The runtime has ended it -- the headset's software quit, or the cable came
+  // out. The app stops it.
+  bool Lost() const;
+
+  // Once a frame, before input is read: waits for the headset's moment to
+  // draw, and says where the laser points on a window `width` by `height`.
+  // False when the headset is not showing anything this frame.
+  bool BeginFrame(int width, int height, Pointer* pointer);
+  // Once a frame, after the window's frame is drawn and before it is swapped:
+  // that frame as the screen, the laser, and both handed to the headset.
+  // `width` and `height` are the framebuffer's.
+  void EndFrame(int width, int height);
+
+  // Puts the screen in front of wherever the head is facing, upright.
+  void Recentre();
+
+  // **Where the camera filming you is** -- for now, where the right index
+  // fingertip is when you touch the phone with it. A smiley stands there, and
+  // the screen has a hole wherever it is behind it. False if the hand is not
+  // seen.
+  bool PlaceCamera();
+  // In the room's metres. False until it is known.
+  bool Camera(float position[3]) const;
+  void SetCamera(const float position[3]);
+  // Whether the room is the same from one session to the next (the headset's
+  // stage), so a place in it is worth keeping.
+  bool RoomLasts() const;
+
+  // This frame's head, hand and screen. Nothing but `head == false` until the
+  // headset has said.
+  void Snapshot(Body* body) const;
+  // The right index fingertip, as tracked this frame; false if it is not.
+  bool Fingertip(float position[3]) const;
+
+ private:
+  struct State;
+  std::unique_ptr<State> state_;
+};
+
+}  // namespace sb::xr

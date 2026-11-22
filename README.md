@@ -101,6 +101,26 @@ with your camera and microphone beside it. They are the first ffmpeg finds;
 `sketchbook.exe --list-devices` says which, and a line `camera <name>` or
 `microphone <name>` in `%APPDATA%\sketchbook\settings.txt` picks another (`none`
 for neither).
+**VR**, in the Escape menu (or `--vr`), shows the canvas in a headset as a screen
+in the room, over passthrough; the window goes on showing it too. A Quest needs
+Meta Quest Link, with *Developer Runtime Features* and *Passthrough over Meta
+Quest Link* on under Settings > Beta.
+
+| Input | Action |
+| --- | --- |
+| Point your right index finger | The laser; where it meets the screen is the pointer |
+| Pinch (right thumb to index finger) | Click; hold to drag |
+| `F2` | Put the screen in front of you again |
+| `F3`, with your right index fingertip on the phone filming you | That is where the camera is: a smiley stands there, and the screen has a hole where it is behind it |
+| **Escape menu** > Match the camera to the room | The phone's picture, live: pinch where it can see your hand, hold still, then point at your fingertip in the frozen picture and pinch on it. Ten or more, near the phone and far from it; the yellow dots should then sit on your hand. `Enter` keeps it, `Backspace` takes the last back, `Escape` leaves |
+
+A recording made in VR with the camera matched is edited as mixed reality: the
+phone's picture, with the screen, the laser and eyes on the headset drawn over
+it from where the phone was. In the editor, `[` and `]` move the phone's picture
+a frame later or earlier (`Shift`: a tenth of a second).
+
+| The keyboard | As always |
+
 `sketchbook.exe --edit <folder>` opens one in the editor:
 
 | Input | Action |

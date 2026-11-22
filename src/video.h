@@ -100,4 +100,42 @@ class Stream {
   std::thread thread_;
 };
 
+// **A camera's picture as it happens**, for watching rather than keeping:
+// ffmpeg reads the device and the newest frame is all that is held -- a
+// preview has no use for one it is late with. `input` is ffmpeg's input
+// arguments (`-f dshow -i video=...`); the picture comes out at most
+// `maxWidth` across, its shape kept.
+class Live {
+ public:
+  Live(std::string input, int width, int height, int maxWidth);
+  ~Live();
+  Live(const Live&) = delete;
+  Live& operator=(const Live&) = delete;
+
+  // The newest frame, if one has come since the last taken.
+  bool Take(std::vector<unsigned char>* rgb);
+  int  Width() const { return outWidth_; }
+  int  Height() const { return outHeight_; }
+  // ffmpeg stopped: the device went, or would not open.
+  bool Stopped() const { return stopped_; }
+
+ private:
+  void Worker();
+
+  std::string input_;
+  int         outWidth_ = 0;
+  int         outHeight_ = 0;
+  std::size_t frameBytes_ = 0;
+
+  std::mutex                 mutex_;
+  std::vector<unsigned char> newest_;
+  bool                       fresh_ = false;
+  std::atomic<bool>          stopped_{false};
+  std::atomic<bool>          quit_{false};
+  std::thread                thread_;
+};
+
+// How big a device's picture is: ffprobe opens it to see. False if it would not.
+bool ProbeInput(const std::string& input, int* width, int* height);
+
 }  // namespace sb::video

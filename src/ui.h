@@ -34,6 +34,8 @@ struct Options {
   std::string apiKeyNote;
   // Whether this session is being recorded (recording.h).
   bool        recording = false;
+  // Whether the headset is showing the canvas (xr.h).
+  bool        vr = false;
   // How a box is read: how many of a loop's passes a value shows, and whether a
   // value inside a function shows with no caret in the box. The person's, so
   // kept in their settings rather than with a canvas.
@@ -55,7 +57,7 @@ inline constexpr const char* kAspectNames[kAspectCount] = {"3:2", "16:9", "4:3",
 // What the menu is asking the app to do this frame.
 enum class MenuAction { None, NewCanvas, Save, Load, Insert, NewSlide, OpenRecent, Fullscreen,
                         AlwaysCode, PasteApiKey, AskClaude, Record, LoopValues,
-                        FunctionValues };
+                        FunctionValues, Vr, MatchCamera };
 
 // The Escape menu. Drawn in screen space at a fixed pixel size, so it does not
 // take part in the canvas zoom.

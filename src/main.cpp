@@ -28,6 +28,17 @@
 #include "editor.h"
 #include "recording.h"
 
+#ifdef _WIN32
+// **The fast graphics chip, on a laptop with two.** Windows gives a program the
+// integrated one unless it asks, and VR draws through this program's own GL
+// context: on the integrated chip, the headset's runtime will not take it. The
+// drivers look for these two names in the executable when it starts.
+extern "C" {
+__declspec(dllexport) unsigned long NvOptimusEnablement = 1;
+__declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
+}
+#endif
+
 namespace {
 
 struct Args {
@@ -39,6 +50,8 @@ struct Args {
   // A size asked for on the command line is the window wanted, so it wins over
   // coming back fullscreen.
   bool        sized = false;
+  // Straight into VR, as the Escape menu's button would (xr.h).
+  bool        vr = false;
   std::string screenshot;   // when set, save a PNG and exit
   // Dev only: print a file with its operators rewritten and exit, so the
   // rewrite can be checked without a window or a GPU.
@@ -108,6 +121,7 @@ Args ParseArgs(int argc, char** argv) {
     else if (flag == "--save-to" && hasValue) args.saveTo = argv[++i];
     else if (flag == "--vizes" && hasValue) args.vizes = argv[++i];
     else if (flag == "--describe") args.describe = true;
+    else if (flag == "--vr") args.vr = true;
     else if (flag == "--edit" && hasValue) args.edit = argv[++i];
     else if (flag == "--playhead" && hasValue) args.playhead = std::atof(argv[++i]);
     else if (flag == "--play") args.play = true;
@@ -389,6 +403,7 @@ int main(int argc, char** argv) {
     const std::vector<std::string> recent = sb::recent::List();
     if (!recent.empty()) app.OpenCanvas(recent.front());
   }
+  if (args.vr && args.edit.empty()) app.StartVr();
   int frame = 0;
   while (!WindowShouldClose()) {
     // The dev conversations wait half a second, until the canvas has built and
@@ -399,6 +414,9 @@ int main(int argc, char** argv) {
       if (!args.devBox.empty()) app.DevKeys(args.devBox, args.devKeys);
     }
     if (!args.edit.empty()) editor.Update();
+    // After raylib has read the frame's events and before anything else does:
+    // the laser, as the pointer. Waits for the headset's moment to draw.
+    app.VrBeginFrame();
     app.Update();
     // The editor draws the canvas into a frame of its own -- the monitor's, or a
     // render's -- and the window shows that frame rather than the canvas.
@@ -409,6 +427,8 @@ int main(int argc, char** argv) {
     if (!args.edit.empty()) editor.Draw(app.Fonts());
     ++frame;
     if (!args.screenshot.empty() && frame == args.frames) SaveFrame(args.screenshot);
+    // The finished frame to the headset as well, before it is swapped away.
+    app.VrEndFrame();
     EndDrawing();
 
     if (args.frames > 0 && frame >= args.frames) break;

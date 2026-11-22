@@ -1393,6 +1393,20 @@ int CodeBlock::RowAt(Vector2 point, const Viewport& viewport, FontStore& fonts) 
   return g.rows.empty() ? -1 : static_cast<int>(g.rows.size()) - 1;
 }
 
+bool CodeBlock::CaretPoint(const Viewport& viewport, FontStore& fonts, Vector2* at) const {
+  if (!focused_ || absorbed_) return false;
+  const Geometry& g = Measure(viewport, fonts);
+  const int       index = CaretRow(g);
+  if (index < 0 || index >= static_cast<int>(g.rows.size())) return false;
+  const Row&         row = g.rows[static_cast<std::size_t>(index)];
+  const std::string& line = lines_[static_cast<std::size_t>(caretLine_)];
+  const float        along = line.empty() ? 0.0f
+                                          : std::min(1.0f, static_cast<float>(caretCol_) /
+                                                               static_cast<float>(line.size()));
+  *at = {row.x + row.indent + along * row.width, row.y + row.height * 0.5f};
+  return true;
+}
+
 int CodeBlock::RowOf(const Geometry& g, int line, int col) const {
   int fallback = -1;
   for (std::size_t i = 0; i < g.rows.size(); ++i) {

@@ -1205,6 +1205,71 @@ and render at a size nobody was looking at.
 - **Streaming is not a feature.** Twitch or Zoom capture the app's window like any
   other, and the microphone is chosen there.
 
+### VR
+
+*Decided and built; not yet tried on a headset.*
+For filming a session in mixed reality: Hamish in a headset, a phone filming
+him, and the canvas added to the phone's picture afterwards.
+
+- **Desktop VR**: a headset on a cable (a Quest 2, through Meta Quest Link). The
+  window goes on showing the canvas as it always has; the headset shows the same
+  frame as **a screen standing in the room, over passthrough**.
+- **The screen stays where it is put**: in front of the face when VR starts,
+  level, and F2 puts it there again. It does not follow the head.
+- **A laser from the right index finger is the pointer**, always: where it meets
+  the screen is where the pointer is. **A pinch on that hand is the button** --
+  pressed only on the screen, so a pinch begun off it and swung on does not
+  click, and a drag that leaves the screen holds until the pinch lets go. The
+  left hand is not read. *Decided, not built*: **the right controller does the
+  same** -- its ray the laser, its trigger the pinch -- for when hands are
+  fiddly.
+- **The keyboard is the keyboard.** A hand down at the keys points at nothing,
+  and the mouse is the mouse again until it comes back up.
+- From the Escape menu's **VR** button, or `--vr`.
+- **A smiley stands where the camera is**, for talking to: turned to the head,
+  its mouth going to an "o" now and then and its eyebrows going up, at random,
+  so talking to it looks like talking to somebody. For now the camera is put
+  there by touching the phone with the right index fingertip and pressing F3;
+  it is kept between sessions where the headset's room is the same room (its
+  stage).
+- **The screen has a hole where the camera is behind it**, just big enough to
+  see the camera and the smiley through. Only the headset's copy of the screen:
+  the window, the recording and the video never have it.
+
+- **A recording made in VR keeps the body**: where the head, the right hand
+  (every joint) and the screen were, each frame.
+
+**Matching the camera to the room.** The phone stands still and is the
+recording's camera. *Match the camera to the room* (the Escape menu, in VR)
+shows its picture live, on the screen: you hold your right hand where it can
+see, keep it still, and pinch; the picture freezes a moment later, once the
+phone has caught up, and you point at your fingertip in it and pinch on it. From
+six of those the camera is worked out -- where the phone is, which way it
+points, how wide it sees -- and again after each more, and the picture shows the
+hand's joints where the match puts them: on your hand, it is right. **Ten or
+more, near the phone and far from it, high and low**: points bunched in front of
+you say little about how far away the phone is as against how zoomed in it is.
+Enter keeps it, and it goes into every recording made in VR after; the smiley
+moves to where the phone turned out to be.
+
+**The mixed-reality video.** A recording made in VR with the camera matched is
+edited as mixed reality: the video is the phone's picture, whole, and over it,
+seen from where the phone was --
+- **the screen as the headset showed it**, the canvas laid out at the window's
+  size -- **its boxes and windows alone, the canvas's background taken away**,
+  so you are seen between them, as if they were written on glass; from behind
+  they read the right way round, not as a mirror;
+- **the laser** from the finger;
+- **eyes on the headset**, in the video only: cartoon eyes with eyelids on its
+  front, until a 3D scan of a face can stand in. They look at whichever of the
+  camera, the laser's dot, the caret and the middle of each box is nearest the
+  way the head faces, and stay on it until another has been clearly nearer for
+  a moment -- no flicking between two nearly as near. They blink now and then.
+
+Nearer things are drawn over farther ones, as the phone sees them. `[` and `]`
+in the editor move the phone's picture a frame later or earlier (Shift: a tenth
+of a second), since a phone used as a webcam runs behind the room.
+
 ### Pictures and video
 
 Neither is mathematics; both are windows, which is nearly the whole design. They

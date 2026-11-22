@@ -32,6 +32,15 @@ FetchContent_Declare(raylib
   DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
 FetchContent_MakeAvailable(raylib)
 
+# OpenXR, for VR: its headers, and the loader that finds whichever runtime the
+# headset's software has registered (Meta Quest Link's, for a Quest). Built as
+# a static library, which is its own default on Windows. Pinned like raylib.
+FetchContent_Declare(openxr
+  URL      https://github.com/KhronosGroup/OpenXR-SDK/archive/refs/tags/release-1.1.43.tar.gz
+  URL_HASH SHA256=fd0834e4bc75c935248d82ac044f472ab3af4d8ff3b191a3ccace3436975a4cf
+  DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+FetchContent_MakeAvailable(openxr)
+
 # --------------------------------------------------------------------- sources
 add_executable(sketchbook
   src/main.cpp
@@ -67,11 +76,16 @@ add_executable(sketchbook
   src/recording.cpp
   src/editor.cpp
   src/editor_frame.cpp
+  src/editor_mixed.cpp
   src/edit.cpp
   src/app_cut.cpp
   src/capture.cpp
   src/touch.cpp
   src/touch_win32.cpp
+  src/xr_win32.cpp
+  src/inject.cpp
+  src/calibrate.cpp
+  src/camera_match.cpp
   src/process_win32.cpp
   src/busy_win32.cpp
   src/recent.cpp
@@ -96,8 +110,11 @@ add_executable(sketchbook
 )
 
 target_include_directories(sketchbook PRIVATE src)
+# GLFW's header, from inside raylib: the VR laser reaches raylib's input through
+# the callbacks GLFW calls it by (inject.cpp).
+target_include_directories(sketchbook PRIVATE ${raylib_SOURCE_DIR}/src/external/glfw/include)
 find_package(Threads REQUIRED)
-target_link_libraries(sketchbook PRIVATE raylib Threads::Threads)
+target_link_libraries(sketchbook PRIVATE raylib Threads::Threads openxr_loader)
 if(WIN32)
   # GetOpenFileName/GetSaveFileName for the canvas load/save dialogs.
   target_link_libraries(sketchbook PRIVATE comdlg32)

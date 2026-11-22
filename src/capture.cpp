@@ -100,6 +100,14 @@ bool Capture::Start(const std::string& folder, std::string* error) {
   return true;
 }
 
+std::string CameraInput() {
+  const char* test = std::getenv("SKETCHBOOK_TEST_CAPTURE");
+  if (test != nullptr && *test != '\0') return "-re -f lavfi -i testsrc2=size=640x360:rate=30";
+  const Devices devices = Find();
+  if (devices.camera.empty()) return {};
+  return "-f dshow -i " + proc::Quote("video=" + devices.camera);
+}
+
 void Capture::Stop() {
   if (!feed_.Running()) return;
   // `q` is ffmpeg's own "stop and finish the file".

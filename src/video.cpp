@@ -65,6 +65,63 @@ const std::string& ToolPath() {
   return path;
 }
 
+bool ProbeInput(const std::string& input, int* width, int* height) {
+  const std::string probe = FindTool("ffprobe");
+  if (probe.empty()) return false;
+  const std::string output = proc::Capture(
+      probe + " -v error " + input +
+      " -select_streams v:0 -show_entries stream=width,height -of default=noprint_wrappers=1");
+  *width = std::atoi(Field(output, "width").c_str());
+  *height = std::atoi(Field(output, "height").c_str());
+  return *width > 0 && *height > 0;
+}
+
+Live::Live(std::string input, int width, int height, int maxWidth) : input_(std::move(input)) {
+  const double scale =
+      std::min(1.0, static_cast<double>(maxWidth) / static_cast<double>(std::max(width, 1)));
+  outWidth_ = std::max(2, (static_cast<int>(width * scale) / 2) * 2);
+  outHeight_ = std::max(2, (static_cast<int>(height * scale) / 2) * 2);
+  frameBytes_ = static_cast<std::size_t>(outWidth_) * static_cast<std::size_t>(outHeight_) * 3;
+  thread_ = std::thread([this] { Worker(); });
+}
+
+Live::~Live() {
+  quit_ = true;
+  if (thread_.joinable()) thread_.join();
+}
+
+bool Live::Take(std::vector<unsigned char>* rgb) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (!fresh_) return false;
+  rgb->swap(newest_);
+  fresh_ = false;
+  return true;
+}
+
+void Live::Worker() {
+  // As little buffering as ffmpeg will do: a preview is for now.
+  std::ostringstream cmd;
+  cmd << ToolPath() << " -hide_banner -loglevel error -fflags nobuffer " << input_
+      << " -an -vf scale=" << outWidth_ << ":" << outHeight_ << " -f rawvideo -pix_fmt rgb24 -";
+  proc::Pipe pipe;
+  if (!pipe.Start(cmd.str())) {
+    stopped_ = true;
+    return;
+  }
+  std::vector<unsigned char> buffer(frameBytes_);
+  const auto quitting = [this] { return quit_.load(); };
+  while (!quit_) {
+    if (pipe.Read(buffer.data(), frameBytes_, quitting) != frameBytes_) break;
+    std::lock_guard<std::mutex> lock(mutex_);
+    newest_.swap(buffer);
+    buffer.resize(frameBytes_);
+    fresh_ = true;
+  }
+  // The child goes with the pipe, here, on this thread.
+  pipe.Stop();
+  stopped_ = true;
+}
+
 Info Probe(const std::string& path) {
   Info info;
 

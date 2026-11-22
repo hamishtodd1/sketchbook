@@ -26,6 +26,8 @@
 #include "capture.h"
 #include "recording.h"
 #include "transition.h"
+#include "xr.h"
+#include "camera_match.h"
 
 namespace sb {
 
@@ -85,6 +87,28 @@ class App {
   void StopRecording();
   bool Recording() const { return recorder_.Recording() || arming_; }
 
+  // --- VR (xr.h) ----------------------------------------------------------------
+  //
+  // From the Escape menu, or `--vr`. The window goes on showing the canvas; the
+  // headset shows the same frame as a screen in the room, over passthrough, and
+  // a laser from the right index finger is the pointer, a pinch its button. F2
+  // puts the screen back in front of you; F3, with the fingertip on the phone
+  // filming you, says that is where the camera is (xr::Session::PlaceCamera).
+  void StartVr();
+  void StopVr();
+  bool InVr() const { return vr_ != nullptr; }
+  // Either side of the frame: before input is read, where the laser points
+  // becomes the pointer; once the window is drawn, the frame goes to the
+  // headset.
+  void VrBeginFrame();
+  void VrEndFrame();
+  // **Matching the camera filming you to the room** (camera_match.h), from the
+  // Escape menu while in VR: a screen of its own until it is kept or left. What
+  // is kept moves the smiley to the camera and goes into every recording made
+  // in VR (`vrcamera.txt`), which is what a mixed-reality video is drawn with.
+  void StartCameraMatch(bool withoutVr = false);
+  void KeepCameraMatch();
+
   // **Passive**: the canvas takes no input and keeps no undo -- it is being
   // played, and the pointer and keys are the editor's.
   void SetPassive(bool on) { passive_ = on; }
@@ -137,6 +161,17 @@ class App {
   int       BoxUnder(Vector2 point);
   // Where a point of the world is on the screen (or the editor's frame).
   Vector2   ToScreen(Vector2 world) const { return viewport_.ToScreen(world); }
+  // What eyes on a headset could be looking at on the screen, in the window's
+  // pixels: the middle of every box, and the caret if a box has one.
+  void LookTargets(std::vector<Vector2>* boxes, bool* caret, Vector2* caretAt);
+  // What the canvas stands on: its grey, with the dot grid -- or, for the
+  // mixed-reality video, black or white and no grid. That draws the canvas
+  // over each and takes the difference, which is how much of the background
+  // each pixel lets through (editor_mixed.cpp).
+  void SetBackdrop(Color colour, bool grid) {
+    backdrop_ = colour;
+    backdropGrid_ = grid;
+  }
   Rectangle BoxRect(int index);
   long long BoxId(int index) const;
 
@@ -471,6 +506,15 @@ class App {
   std::vector<std::string>                shownCanvas_;   // the frame last played
   Options                                 options_;
   OptionsMenu                             menu_;
+  std::unique_ptr<xr::Session>            vr_;
+  Color                                   backdrop_ = kCanvasBg;
+  bool                                    backdropGrid_ = true;
+  bool                                    vrPacing_ = false;   // the headset, not the monitor, times frames
+  bool                                    vrPinchWasted_ = false;   // begun off the screen
+  bool                                    vrPinched_ = false;       // the pinch, wherever it points
+  std::unique_ptr<CameraMatch>            match_;
+  // The kept match: the picture's aspect, then calibrate::Write's numbers.
+  std::string                             cameraMatch_;
   std::vector<std::unique_ptr<CodeBlock>> codeBlocks_;
   std::vector<MathBlock>                  mathBlocks_;
   // The number lines and plots belong to the canvas, not to any one box, so a

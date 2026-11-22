@@ -10,7 +10,7 @@
 // at all (`CompileShaderHalf`). Lowering the level would take the diagnostics
 // with the noise.
 //
-// What survives is a whitelist -- this app's own eight prefixes -- rather than a
+// What survives is a whitelist -- this app's own nine prefixes -- rather than a
 // list of things to hide. raylib has dozens of subsystems and they all talk;
 // this app has a handful and each only speaks when something has gone wrong. A
 // new prefix has to be added here to be heard, which is a small price for a log
@@ -34,7 +34,7 @@ inline bool Ours(const char* text) {
   // entry-point notices say `GLEXT:` so the two can be told apart.
   static const char* const kPrefixes[] = {"CANVAS:", "MEDIA:", "BLOCKS:",
                                           "GLEXT:", "SPACE:", "SHADER BOX:", "VIZ:",
-                                          "CLAUDE:"};
+                                          "CLAUDE:", "VR:"};
   for (const char* prefix : kPrefixes) {
     if (std::strncmp(text, prefix, std::strlen(prefix)) == 0) return true;
   }

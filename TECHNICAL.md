@@ -1217,6 +1217,116 @@ shown. The canvas file records each window's points.
 
 ---
 
+## VR (`xr.h`, `xr_win32.cpp`, `inject.*`)
+
+- **OpenXR**, its loader fetched and built static like raylib, finding whatever
+  runtime is registered (`HKLM\SOFTWARE\Khronos\OpenXR\1\ActiveRuntime`; here
+  Meta's). Drawn with the window's own GL context (`XR_KHR_opengl_enable`, the
+  current `HDC` and `HGLRC`). Hand tracking (`XR_EXT_hand_tracking`) and
+  passthrough (`XR_FB_passthrough`) are optional: without them it starts anyway
+  and says what it lacks. **Meta offers neither over Link unless Meta Quest Link
+  > Settings > Beta has *Developer Runtime Features* and *Passthrough over Meta
+  Quest Link* on**; with the headset unplugged `xrGetSystem` says
+  `FORM_FACTOR_UNAVAILABLE`.
+- **Virtual Desktop**: while `VirtualDesktop.Streamer.exe` runs, its runtime
+  (VDXR) is asked for instead, through `XR_RUNTIME_JSON` set before the loader's
+  first call (`PreferVirtualDesktop`; an `XR_RUNTIME_JSON` already set wins).
+  It offers OpenGL and hand tracking, and no `XR_FB_passthrough`: where a
+  runtime has no passthrough layer but offers the `ALPHA_BLEND` environment
+  mode, the frame is ended in that mode, so whatever is left transparent shows
+  the room. **Lesson**: on this Surface (Iris Xe and an RTX 3050 Ti), Meta Quest
+  Link says the graphics card is not compatible, its USB interfaces having no
+  driver -- the laptop's two-chip arrangement; Virtual Desktop does not mind.
+  The executable exports `NvOptimusEnablement` and
+  `AmdPowerXpressRequestHighPerformance` (main.cpp), so it opens on the NVIDIA
+  chip: VR draws through its context.
+- **Three layers**, back to front: passthrough; a quad layer holding a copy of
+  the window's frame (`glBlitFramebuffer` from framebuffer 0, which also resolves
+  its multisampling), so the compositor samples the text once at the headset's
+  resolution; and a projection layer per eye holding only the laser and its dot,
+  premultiplied, transparent elsewhere. The images are `GL_SRGB8_ALPHA8` and
+  filled with the window's bytes untouched (`GL_FRAMEBUFFER_SRGB` off), so they
+  are shown as the window shows them. The laser's edges are coverage in its
+  shader (`fwidth`), not multisampling.
+- **Where it sits in the frame**: `App::VrBeginFrame` before `App::Update` (it
+  calls `xrWaitFrame`, so the headset times the loop, and turns the monitor's
+  vsync off while it does), `App::VrEndFrame` after drawing and before
+  `EndDrawing` swaps. raylib's batch is flushed first. Every bit of GL state it
+  touches is put back (`SavedGl`): raylib remembers its blend mode rather than
+  setting it again.
+- **The laser drives raylib's input, not the cursor** (`inject.*`): raylib's own
+  GLFW callbacks are found by swapping in null and getting them back, and called
+  with the laser's position and the pinch. That is after `EndDrawing` polled the
+  events and before anything reads them, so every `GetMousePosition` and
+  `IsMouseButton...` sees the laser and the real cursor never moves. Only a
+  change of button is passed on; whoever stops using it lets go (`StopVr`).
+- **The laser**: from the index tip, along knuckle to tip (`INDEX_PROXIMAL` to
+  `INDEX_TIP`), smoothed over 45 ms. A pinch is the thumb tip within 2 cm of the
+  index tip, let go beyond 3.5 cm. The screen is 1.2 m wide, 1 m ahead and 10 cm
+  below the eyes, turned only about the vertical.
+- **The room is the STAGE space** where the runtime has one (the boundary's
+  floor, the same every session), else LOCAL; `RoomLasts` says which, and only
+  a lasting room's camera position is kept (`vrcamera x y z` in settings).
+- **The smiley** is a sphere impostor: a quad facing each eye, the ray through
+  each pixel met with the sphere in its fragment shader, the face painted in the
+  sphere's own coordinates as distances (eyes, glints, eyebrows, a smile arc and
+  an "o", crossfaded), every edge `cover()`. Its mouth and eyebrows are
+  `Twitch`es -- a wait, a hold, a seventh of a second's ease. It hides itself
+  where the screen is between the eye and it, per eye, except inside the hole.
+- **The hole** is where the head-to-camera line crosses the screen, radius the
+  smiley's seen from there plus half an eye-spacing's parallax. Cut into the
+  quad layer's image after the copy: alpha set to 1 everywhere (the window's
+  alpha is whatever its blending left), then a circle blended to nothing, so
+  the layer is premultiplied with `BLEND_TEXTURE_SOURCE_ALPHA`. The shader was
+  looked at by drawing it in a throwaway raylib window; nothing in the app shows
+  it without a headset.
+- **Recording**: `App::RecordedView` takes `Session::Snapshot` (the head, the
+  right hand's 26 joints as tracked, the screen and its size) into
+  `recording::View::body`, written as a `v` line after the frame's `f` line --
+  seven numbers a pose, `%.5g` -- and read back onto that frame. Every frame in
+  VR differs, so every frame is written.
+- **Matching the camera** (`calibrate.*`, raylib-free): a direct linear
+  transform from the pairs (each side normalised about its middle first), taken
+  apart into a camera from the bottom row up; then Levenberg-Marquardt over seven
+  numbers -- a turn, a place, a focal length -- with the centre fixed at the
+  picture's middle and the pixels square. Started at the linear guess and at
+  zooms from 30 to 100 degrees (each start moved along its axis to keep the
+  points their size), and the best fit kept. Pictures in fractions of
+  themselves, so it holds at any size. **Lesson**, from made-up cameras: with
+  marks 5 pixels out and the fingertip 5 mm, points in a box a metre across in
+  front of you put the phone 60 cm out; points near it and far from it put it
+  within 3-5 cm and the field of view within 1.5 degrees. Fit is not truth: the
+  bunched case fits as well as the true camera does.
+- **The matching screen** (`camera_match.*`): `video::Live` reads the device
+  through ffmpeg (`capture::CameraInput`, the test picture under
+  `SKETCHBOOK_TEST_CAPTURE`) and keeps only the newest frame. The pinch it reads
+  is the hand's own (`App::vrPinched_`), not the button, so it counts wherever
+  the laser points; the frame frozen is taken 0.6 s later, if the fingertip has
+  stayed within 1.5 cm. Kept, it is `vrcameramatch` in settings (the picture's
+  aspect, then `calibrate::Write`) and `vrcamera.txt` in each VR recording. The
+  dev key `match` opens it without VR, to look at.
+- **Mixed reality in the editor** (`editor_mixed.cpp`): on when a recording has
+  `vrcamera.txt`, a camera file and frames in VR. The canvas is laid out at the
+  window size the recording was made at (the screen override) and drawn into a
+  target of that size; the frame is the camera's video, fitted, and then the
+  match as a GL camera -- rows y and z of its turn and place negated, since it
+  looks down +z with y down -- drawn in that rectangle: the screen as a quad
+  (u reversed when seen from behind) **without its background**: the canvas is
+  drawn twice, over black and over white (`App::SetBackdrop`, no dot grid), and
+  the quad's shader takes the black one as premultiplied colour and one less
+  the difference as coverage -- exact for text's edges and shadows, which a key
+  colour would fringe. raylib lets go of a second texture whenever it flushes,
+  so the white one is attached after the blend mode and the first texture; the laser as two triangles turned to the
+  phone, the eyes as quads with their own shader, far to near. The gaze keeps
+  what it is on until another candidate has been 4 degrees nearer for 0.25 s;
+  the pupils follow over 45 ms; the blinks are drawn from a seeded generator, so
+  a render matches the monitor. `phonelag.txt` keeps the phone's lag. Tested on
+  a recording made by hand (`recording::Recorder` writing made-up bodies, ffmpeg
+  a test video), since nothing else exercises it without a headset.
+- **Testing**: starting a session takes the headset's display over, so it is not
+  done without Hamish. What the runtime offers can be asked without one: an
+  instance and `xrGetSystem` change nothing on the headset.
+
 ## Media (`media.*`, `video.*`)
 
 `ffmpeg` is asked for raw frames, read off a pipe on a worker thread into a

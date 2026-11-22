@@ -46,6 +46,7 @@
 #include <vector>
 
 #include "app.h"
+#include "calibrate.h"
 #include "edit.h"
 #include "fontstore.h"
 #include "glext.h"
@@ -117,6 +118,25 @@ class Editor {
   void ReleaseTarget(Target* target);
   // The canvas, then the face, drawn into `target`.
   void Compose(App& app, Target& target, bool waitForFace);
+
+  // --- mixed reality (editor_mixed.cpp) ------------------------------------------
+  //
+  // **A recording made in VR**, with the phone that filmed it matched to the
+  // room (`vrcamera.txt`): the video is the phone's picture, whole, and over it
+  // -- seen from where the phone was -- the screen as the headset showed it, the
+  // laser from the finger, and eyes on the front of the headset. The screen is
+  // its boxes and windows alone, the canvas's background taken away, so you
+  // are seen between them. The eyes look
+  // at whatever is nearest the way the head faces -- the camera, the laser's
+  // dot, the caret, the middle of a box -- and stay on it until another is
+  // clearly nearer, and they blink. `[` and `]` move the phone's picture a
+  // frame later or earlier, to put right how far behind it runs.
+  bool OpenMixed();
+  void CloseMixed();
+  void ComposeMixed(App& app, Target& target, bool waitForFace);
+  void LookAround(const xr::Body& body, double source, App& app);
+  void DrawMixed(const xr::Body& body, Rectangle video, int frameHeight);
+  void NudgeLag(double by);
 
   // The timeline's geometry, and the monitor's.
   Rectangle Panel() const;
@@ -288,6 +308,25 @@ class Editor {
   std::unique_ptr<video::Stream> faceStream_;
   Texture2D                      faceTexture_{};
   double                         faceAsked_ = -1.0;
+
+  bool              mixed_ = false;
+  calibrate::Camera match_;
+  double            matchAspect_ = 16.0 / 9.0;
+  int               screenWidth_ = 0, screenHeight_ = 0;   // the window it was recorded in
+  Target            screen_;        // the canvas over black
+  Target            screenWhite_;   // and over white
+  Shader            matteShader_{};
+  int               matteWhiteLoc_ = -1;
+  double            lag_ = 0.0;   // seconds the phone's picture runs behind the room
+  Shader            eyeShader_{};
+  int               eyePupilLoc_ = -1, eyeLidLoc_ = -1, eyeAspectLoc_ = -1;
+  std::vector<double> blinks_;     // when each blink starts, in the recording's seconds
+  // What the eyes are on, what is gaining on it and since when, and where the
+  // pupils are -- carried from frame to frame.
+  std::string       gazeOn_, gazeRival_;
+  double            rivalSince_ = 0.0, gazeTime_ = -1.0;
+  float             gaze_[3] = {0.0f, 0.0f, 0.0f};
+  float             pupils_[2][2] = {{0.0f, 0.0f}, {0.0f, 0.0f}};
   Shader                         faceShader_{};
   int                            faceRectLoc_ = -1, faceRadiusLoc_ = -1;
   // A small copy of its sound to play while editing, made the first time.

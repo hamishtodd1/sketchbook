@@ -136,6 +136,10 @@ void Editor::FaceFrame(double cameraTime, bool wait) {
 // ------------------------------------------------------------------ a frame
 
 void Editor::Compose(App& app, Target& target, bool waitForFace) {
+  if (mixed_) {
+    ComposeMixed(app, target, waitForFace);
+    return;
+  }
   RenderTexture2D into = target.resolved;
   if (target.msaa.framebuffer != 0) into.id = target.msaa.framebuffer;
   OuterTarget() = &into;
@@ -330,7 +334,8 @@ void Editor::OpenFace() {
   if (camera_.empty()) return;
   faceInfo_ = video::Probe(camera_);
   if (!faceInfo_.ok || faceInfo_.width <= 0 || faceInfo_.height <= 0) return;
-  faceStream_ = std::make_unique<video::Stream>(camera_, faceInfo_, 640);
+  // The whole frame in mixed reality; a corner of it otherwise.
+  faceStream_ = std::make_unique<video::Stream>(camera_, faceInfo_, mixed_ ? 1920 : 640);
   faceTexture_.id = rlLoadTexture(nullptr, faceStream_->Width(), faceStream_->Height(),
                                   PIXELFORMAT_UNCOMPRESSED_R8G8B8, 1);
   faceTexture_.width = faceStream_->Width();

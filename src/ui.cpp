@@ -42,11 +42,13 @@ struct MenuLayout {
   Rectangle loop[kLoopValueCount];
   Rectangle apiKey;
   Rectangle fullscreen;
+  Rectangle vr;
+  Rectangle match;   // only while in VR
 };
 
 // The panel is as tall as what is in it, since what is in it changes: the slide
 // shapes fold away and the recent list is however long it is.
-MenuLayout Compute(bool aspectOpen, bool loopOpen, int recentCount) {
+MenuLayout Compute(bool aspectOpen, bool loopOpen, int recentCount, bool vr) {
   MenuLayout m;
   m.aspectOpen = aspectOpen;
   m.recentRows = std::clamp(recentCount, 0, recent::kMaxRecent);
@@ -128,9 +130,15 @@ MenuLayout Compute(bool aspectOpen, bool loopOpen, int recentCount) {
   // Console, and a key never has to be shown on screen to be given.
   m.apiKey = {inset, y, inner, kButtonHeight};
   y += kButtonHeight + 8.0f;
-  // The whole screen, title bar and all. It is a thing done to the window
-  // rather than to the canvas, so it comes last.
-  m.fullscreen = {inset, y, inner, kButtonHeight};
+  // The whole screen, title bar and all, and the headset: things done to where
+  // the canvas is shown rather than to the canvas, so they come last.
+  m.fullscreen = {inset, y, buttonWidth, kButtonHeight};
+  m.vr = {inset + buttonWidth + 8.0f, y, buttonWidth, kButtonHeight};
+  // And while in VR, matching the camera filming you to the room.
+  if (vr) {
+    y += kButtonHeight + 8.0f;
+    m.match = {inset, y, inner, kButtonHeight};
+  }
   y += kButtonHeight;
   y += inset;   // the panel's own bottom margin, the same as its top
 
@@ -161,6 +169,8 @@ MenuLayout Compute(bool aspectOpen, bool loopOpen, int recentCount) {
   for (int i = 0; i < kLoopValueCount; ++i) place(&m.loop[i]);
   place(&m.apiKey);
   place(&m.fullscreen);
+  place(&m.vr);
+  place(&m.match);
   m.recentLabelTop += at.y;
   return m;
 }
@@ -250,7 +260,7 @@ void OptionsMenu::Toggle() {
 MenuAction OptionsMenu::Update(Options* options) {
   if (!visible_) return MenuAction::None;
 
-  const MenuLayout m = Compute(aspectOpen_, loopOpen_, static_cast<int>(recent_.size()));
+  const MenuLayout m = Compute(aspectOpen_, loopOpen_, static_cast<int>(recent_.size()), options->vr);
   const Vector2 mouse = GetMousePosition();
   if (!IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) return MenuAction::None;
 
@@ -286,6 +296,8 @@ MenuAction OptionsMenu::Update(Options* options) {
   if (CheckCollisionPointRec(mouse, m.slide)) return MenuAction::NewSlide;
   if (CheckCollisionPointRec(mouse, m.ask)) return MenuAction::AskClaude;
   if (CheckCollisionPointRec(mouse, m.record)) return MenuAction::Record;
+  if (CheckCollisionPointRec(mouse, m.vr)) return MenuAction::Vr;
+  if (options->vr && CheckCollisionPointRec(mouse, m.match)) return MenuAction::MatchCamera;
   if (CheckCollisionPointRec(mouse, m.alwaysCode)) return MenuAction::AlwaysCode;
   if (CheckCollisionPointRec(mouse, m.functionValues)) return MenuAction::FunctionValues;
   if (CheckCollisionPointRec(mouse, m.loopHeader)) {
@@ -308,7 +320,7 @@ MenuAction OptionsMenu::Update(Options* options) {
 void OptionsMenu::Draw(FontStore& fonts, const Options& options) const {
   if (!visible_) return;
 
-  const MenuLayout m = Compute(aspectOpen_, loopOpen_, static_cast<int>(recent_.size()));
+  const MenuLayout m = Compute(aspectOpen_, loopOpen_, static_cast<int>(recent_.size()), options.vr);
   DrawRectangle(0, 0, ScreenWidth(), ScreenHeight(), kScrim);
 
   DrawRectangleRounded(m.panel, 0.06f, 12, kPanelBg);
@@ -433,6 +445,10 @@ void OptionsMenu::Draw(FontStore& fonts, const Options& options) const {
   DrawButton(fonts, m.fullscreen,
              options.fullscreen ? "Leave fullscreen" : "Fullscreen",
              CheckCollisionPointRec(mouse, m.fullscreen));
+  DrawButton(fonts, m.vr, options.vr ? "Leave VR" : "VR", CheckCollisionPointRec(mouse, m.vr));
+  if (options.vr) {
+    DrawButton(fonts, m.match, "Match the camera to the room", CheckCollisionPointRec(mouse, m.match));
+  }
 }
 
 }  // namespace sb

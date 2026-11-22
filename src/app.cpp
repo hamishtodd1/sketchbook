@@ -24,6 +24,8 @@
 #include "theme.h"
 #include "touch.h"
 #include "windowname.h"
+#include "inject.h"
+#include "rlgl.h"
 
 namespace sb {
 namespace {
@@ -101,7 +103,142 @@ bool App::Init(const std::string& assetDir, std::string* error) {
   return true;
 }
 
+void App::LookTargets(std::vector<Vector2>* boxes, bool* caret, Vector2* caretAt) {
+  boxes->clear();
+  for (const std::unique_ptr<CodeBlock>& block : codeBlocks_) {
+    if (block->Absorbed()) continue;
+    const Rectangle r = block->Measure(viewport_, fonts_).rect;
+    boxes->push_back({r.x + r.width * 0.5f, r.y + r.height * 0.5f});
+  }
+  *caret = focus_ != nullptr && focus_->CaretPoint(viewport_, fonts_, caretAt);
+}
+
+void App::StartVr() {
+  if (vr_) return;
+  auto        session = std::make_unique<xr::Session>();
+  std::string error;
+  std::string notes;
+  if (!session->Start(&error, &notes)) {
+    TraceLog(LOG_WARNING, "VR: could not start: %s", error.c_str());
+    return;
+  }
+  if (!notes.empty()) TraceLog(LOG_WARNING, "VR: started without %s", notes.c_str());
+  // Where the camera was put last time, if the room is the same room: where
+  // it was matched, else where a fingertip said.
+  float at[3];
+  if (session->RoomLasts() &&
+      std::sscanf(settings::Value("vrcamera").c_str(), "%f %f %f", &at[0], &at[1], &at[2]) == 3) {
+    session->SetCamera(at);
+  }
+  if (session->RoomLasts()) cameraMatch_ = settings::Value("vrcameramatch");
+  vr_ = std::move(session);
+  options_.vr = true;
+}
+
+void App::StopVr() {
+  if (!vr_) return;
+  match_.reset();
+  if (inject::Held()) inject::Button(false);
+  vr_->Stop();
+  vr_.reset();
+  options_.vr = false;
+  vrPinchWasted_ = false;
+  if (vrPacing_) SetWindowState(FLAG_VSYNC_HINT);
+  vrPacing_ = false;
+}
+
+void App::VrBeginFrame() {
+  if (!vr_) return;
+  if (vr_->Lost()) {
+    TraceLog(LOG_WARNING, "VR: the headset's runtime ended it");
+    StopVr();
+    return;
+  }
+  // While the headset is showing, it says when a frame is due -- and the
+  // monitor's vertical sync on top would leave the two waiting for each other.
+  if (vr_->Running() != vrPacing_) {
+    vrPacing_ = vr_->Running();
+    if (vrPacing_) ClearWindowState(FLAG_VSYNC_HINT); else SetWindowState(FLAG_VSYNC_HINT);
+  }
+  xr::Pointer pointer;
+  vr_->BeginFrame(GetScreenWidth(), GetScreenHeight(), &pointer);
+  vrPinched_ = pointer.pinched;
+  if (!pointer.aimed) {
+    // The hand went out of sight -- or down to the keyboard -- and the mouse
+    // is the mouse again. Nothing is left held.
+    if (inject::Held()) inject::Button(false);
+    vrPinchWasted_ = false;
+    return;
+  }
+  inject::Pointer(pointer.x, pointer.y);
+  // A pinch presses only on the screen; one begun off it is spent there, so
+  // pinching and then swinging onto the screen does not click. A drag that
+  // leaves the screen goes on until the pinch lets go.
+  if (!pointer.pinched) vrPinchWasted_ = false;
+  if (pointer.pinched && !inject::Held() && !pointer.onScreen) vrPinchWasted_ = true;
+  inject::Button(pointer.pinched && (inject::Held() || !vrPinchWasted_));
+}
+
+namespace {
+// A session that never started: what matching the camera is shown without VR
+// (dev only), seeing no hand.
+const xr::Session& NoSession() {
+  static const xr::Session none;
+  return none;
+}
+}  // namespace
+
+void App::StartCameraMatch(bool withoutVr) {
+  if (!vr_ && !withoutVr) {
+    TraceLog(LOG_WARNING, "VR: matching the camera needs VR on");
+    return;
+  }
+  if (Recording()) {
+    TraceLog(LOG_WARNING, "VR: not while recording -- the recording has the camera");
+    return;
+  }
+  auto        match = std::make_unique<CameraMatch>();
+  std::string error;
+  if (!match->Start(&error)) {
+    TraceLog(LOG_WARNING, "VR: could not match the camera: %s", error.c_str());
+    return;
+  }
+  match_ = std::move(match);
+  menu_.Close();
+  SetFocus(nullptr);
+}
+
+void App::KeepCameraMatch() {
+  if (!match_) return;
+  char aspect[32];
+  std::snprintf(aspect, sizeof(aspect), "%.6f ", match_->Aspect());
+  cameraMatch_ = aspect + calibrate::Write(match_->Match());
+  // The smiley goes where the camera turned out to be.
+  double at[3];
+  match_->Match().Position(at);
+  const float where[3] = {static_cast<float>(at[0]), static_cast<float>(at[1]),
+                          static_cast<float>(at[2])};
+  if (vr_) vr_->SetCamera(where);
+  if (vr_ && vr_->RoomLasts()) {
+    settings::Remember("vrcameramatch", cameraMatch_);
+    char text[96];
+    std::snprintf(text, sizeof(text), "%.4f %.4f %.4f", where[0], where[1], where[2]);
+    settings::Remember("vrcamera", text);
+  }
+  TraceLog(LOG_INFO, "VR: the camera is matched, at %.2f %.2f %.2f", where[0], where[1], where[2]);
+}
+
+void App::VrEndFrame() {
+  if (!vr_) return;
+  // Everything drawn so far, in the framebuffer, before it is copied.
+  rlDrawRenderBatchActive();
+  vr_->EndFrame(GetRenderWidth(), GetRenderHeight());
+}
+
 void App::Shutdown() {
+  // While the window's context is still there to draw with and give back to.
+  match_.reset();
+  StopVr();
   StopRecording();
   cutFill_.Unload();
   // Before anything is released: writing the canvas down reads the boxes.
@@ -989,6 +1126,8 @@ void App::DevKeysStep() {
     else if (key == "record") Recording() ? StopRecording() : StartRecording();
     // Dev: Escape on the canvas -- the menu, open or shut.
     else if (key == "menu") menu_.Toggle();
+    // Dev: matching the camera, without VR -- for looking at its screen.
+    else if (key == "match") StartCameraMatch(/*withoutVr=*/true);
     // Dev: a second box of these lines (`|` between them) where the view is
     // looking; the box the keys are typed in goes away; the camera glides by
     // (dx, dy) world units. For testing what a recording keeps of such things.
@@ -2043,6 +2182,15 @@ void App::HandleTyping() {
 }
 
 void App::Update() {
+  // Matching the camera is a screen of its own: while it is up, it has the
+  // keys and the pointer, and the canvas waits.
+  if (match_) {
+    const CameraMatch::Outcome outcome = match_->Update(vr_ ? *vr_ : NoSession(), vrPinched_);
+    if (outcome == CameraMatch::Outcome::Kept) KeepCameraMatch();
+    if (outcome != CameraMatch::Outcome::Going) match_.reset();
+    return;
+  }
+
   // Ctrl+S saves straight back to wherever this canvas came from, and only
   // asks when there is nowhere to go. Ctrl+O always asks. A canvas being played
   // takes no keys at all: they are the editor's.
@@ -2084,6 +2232,20 @@ void App::Update() {
     options_.apiKeyNote.clear();
     // Opening the menu ends editing, so no caret is left blinking behind it.
     if (menu_.Visible()) SetFocus(nullptr);
+  }
+
+  // The screen back in front of wherever you are facing.
+  if (vr_ && IsKeyPressed(KEY_F2)) vr_->Recentre();
+  // The camera filming you is where your right index fingertip is: touch the
+  // phone with it and press F3. Kept, where the room is the same from one
+  // session to the next.
+  if (vr_ && IsKeyPressed(KEY_F3) && vr_->PlaceCamera()) {
+    float at[3];
+    if (vr_->RoomLasts() && vr_->Camera(at)) {
+      char text[96];
+      std::snprintf(text, sizeof(text), "%.4f %.4f %.4f", at[0], at[1], at[2]);
+      settings::Remember("vrcamera", text);
+    }
   }
 
   // A press that the menu acted on belongs to the menu, even when acting on it
@@ -2153,6 +2315,13 @@ void App::Update() {
       // Either way the menu goes: what is recorded is the canvas.
       if (Recording()) StopRecording(); else StartRecording();
       menu_.Close();
+      break;
+    case MenuAction::Vr:
+      if (InVr()) StopVr(); else StartVr();
+      menu_.Close();
+      break;
+    case MenuAction::MatchCamera:
+      StartCameraMatch();
       break;
     case MenuAction::AskClaude: {
       SetFocus(nullptr);
@@ -2716,13 +2885,16 @@ void App::Draw() {
     }
   }
 
+  // Matching the camera covers the lot while it is up.
+  if (match_) match_->Draw(fonts_, vr_ ? *vr_ : NoSession());
+
   // Over everything, the menu included: it is the pointer.
   if (cursorHidden_) DrawGrabCursor(GetMousePosition());
 }
 
 void App::DrawCanvas(bool look) {
-  ClearBackground(kCanvasBg);
-  if (!look) DrawDotGrid(viewport_, gridShow_);
+  ClearBackground(backdrop_);
+  if (!look && backdropGrid_) DrawDotGrid(viewport_, gridShow_);
   // Under everything else: a slide is a region of the canvas, and whatever is
   // on it stands on top of it.
   slides_.Draw(viewport_, fonts_, options_.slideAspect);
@@ -3757,6 +3929,12 @@ void App::BeginSession(const std::string& folder) {
   recordFrames_ = 0;
   builtSoFar_.clear();
   options_.recording = true;
+  // In VR, the camera's match goes with it: the mixed-reality video is drawn
+  // from the camera as it was matched when this was recorded.
+  if (vr_ && !cameraMatch_.empty()) {
+    std::ofstream match(std::filesystem::path(folder) / "vrcamera.txt", std::ios::binary);
+    match << cameraMatch_ << "\n";
+  }
   TraceLog(LOG_INFO, "RECORD: into %s", folder.c_str());
 }
 
@@ -3814,6 +3992,8 @@ recording::View App::RecordedView() {
       view.typed = focus_->Dirty();
     }
   }
+  // In VR, where you were: what a mixed-reality video is drawn from.
+  if (vr_ && vr_->Running()) vr_->Snapshot(&view.body);
   return view;
 }
 

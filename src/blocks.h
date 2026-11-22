@@ -164,6 +164,9 @@ class CodeBlock {
     std::vector<Row> rows;
   };
   const Geometry& Measure(const Viewport& viewport, FontStore& fonts) const;
+  // Where the caret is on screen, near enough -- along its row by how far into
+  // the line it is -- for something to look at; false if no caret shows.
+  bool CaretPoint(const Viewport& viewport, FontStore& fonts, Vector2* at) const;
 
   bool    Contains(Vector2 screenPoint, const Viewport& viewport, FontStore& fonts) const;
   // Where its resize grip is on screen (grip.h).

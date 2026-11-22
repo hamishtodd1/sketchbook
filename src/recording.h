@@ -17,6 +17,8 @@
 #include <utility>
 #include <vector>
 
+#include "xr.h"
+
 namespace sb::recording {
 
 // What is seen besides the canvas, at one frame.
@@ -37,6 +39,9 @@ struct View {
   // otherwise leaves boxes as they are, so it shows no build the session did
   // not have -- a box typed from nothing is not built letter by letter.
   std::vector<int> built;
+  // In VR: where the head, the right hand and the screen were (xr.h). What a
+  // mixed-reality video is drawn from, with the camera's match (calibrate.h).
+  xr::Body         body;
 
   bool operator==(const View& other) const;
 };

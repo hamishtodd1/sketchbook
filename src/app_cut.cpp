@@ -382,7 +382,7 @@ void App::DrawCut() {
       Rectangle    r = screenRect(Footprint(box.block));   // a footprint is in the world
       const float  pad = 6.0f * zoom;
       r = {r.x - pad, r.y - pad, r.width + 2.0f * pad, r.height + 2.0f * pad};
-      if (hidden > 0.0f) DrawRectangleRec(r, Fade(kCanvasBg, hidden));
+      if (hidden > 0.0f) DrawRectangleRec(r, Fade(backdrop_, hidden));
     }
   }
 }
