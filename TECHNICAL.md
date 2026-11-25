@@ -1234,7 +1234,12 @@ shown. The canvas file records each window's points.
   It offers OpenGL and hand tracking, and no `XR_FB_passthrough`: where a
   runtime has no passthrough layer but offers the `ALPHA_BLEND` environment
   mode, the frame is ended in that mode, so whatever is left transparent shows
-  the room. **Lesson**: on this Surface (Iris Xe and an RTX 3050 Ti), Meta Quest
+  the room. **VDXR offers neither** (only `OPAQUE`): Virtual Desktop shows the
+  room by chroma key, its own passthrough setting swapping one colour (magenta,
+  `#FF00FF`, by default) for the cameras' picture. So under it (the runtime's
+  name says "Virtual") a 16×16 magenta quad is the first layer, in the head's
+  space 50 m off and 400 m across; the hole in the screen shows it too. Keyed
+  edges are hard -- the laser's coverage edge is blended into magenta. **Lesson**: on this Surface (Iris Xe and an RTX 3050 Ti), Meta Quest
   Link says the graphics card is not compatible, its USB interfaces having no
   driver -- the laptop's two-chip arrangement; Virtual Desktop does not mind.
   The executable exports `NvOptimusEnablement` and
@@ -1256,12 +1261,27 @@ shown. The canvas file records each window's points.
   setting it again.
 - **The laser drives raylib's input, not the cursor** (`inject.*`): raylib's own
   GLFW callbacks are found by swapping in null and getting them back, and called
-  with the laser's position and the pinch. That is after `EndDrawing` polled the
+  with the laser's position, its two buttons and the wheel. That is after `EndDrawing` polled the
   events and before anything reads them, so every `GetMousePosition` and
   `IsMouseButton...` sees the laser and the real cursor never moves. Only a
   change of button is passed on; whoever stops using it lets go (`StopVr`).
 - **The laser**: from the index tip, along knuckle to tip (`INDEX_PROXIMAL` to
-  `INDEX_TIP`), smoothed over 45 ms. A pinch is the thumb tip within 2 cm of the
+  `INDEX_TIP`), smoothed over 45 ms; with no tracked hand, from the right
+  controller's aim pose. **Two rays** (`State::Ray`, left and right), each a
+  controller's aim pose, trigger and side button -- one action set, `pointing`,
+  its actions with both hands as subaction paths, bound for
+  `oculus/touch_controller` (`squeeze/value` the side) and
+  `khr/simple_controller` (no side); 0.65 in, 0.35 out. A rising trigger or
+  side makes that ray `active`, and only it reaches `Pointer`; `switched` says
+  it changed, and the app then lets go and presses on the next frame, so the
+  jump is never a drag. **The laser holds still from the first 8% of a pull**
+  until the press has been made: pulling jerks the controller off a knob.
+  `pair` (both sides held, both rays on the plane) is handed to the app as the
+  midpoint held on the right button plus `inject::Scroll` by
+  `log(spread / last spread) / log(1.15)` -- the wheel's own step, so it zooms
+  exactly by the spread's ratio wherever the wheel would.
+  The screen is placed 45 frames after the head is first tracked:
+  Virtual Desktop's first poses put it on the floor. A pinch is the thumb tip within 2 cm of the
   index tip, let go beyond 3.5 cm. The screen is 1.2 m wide, 1 m ahead and 10 cm
   below the eyes, turned only about the vertical.
 - **The room is the STAGE space** where the runtime has one (the boundary's

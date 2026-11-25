@@ -512,6 +512,9 @@ class App {
   bool                                    vrPacing_ = false;   // the headset, not the monitor, times frames
   bool                                    vrPinchWasted_ = false;   // begun off the screen
   bool                                    vrPinched_ = false;       // the pinch, wherever it points
+  bool                                    vrSideWasted_ = false;    // a side button begun off the screen
+  bool                                    vrPair_ = false;          // both side buttons: a pinch-to-zoom
+  float                                   vrSpread_ = 0.0f;         // ...the dots' distance last frame
   std::unique_ptr<CameraMatch>            match_;
   // The kept match: the picture's aspect, then calibrate::Write's numbers.
   std::string                             cameraMatch_;

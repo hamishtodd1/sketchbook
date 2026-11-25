@@ -35,12 +35,20 @@ struct Body {
   float screenSize[2] = {0.0f, 0.0f};   // metres
 };
 
-// Where the laser says the pointer is this frame, in the window's pixels.
+// Where the laser holding the pointer says it is this frame, in the window's
+// pixels. Both controllers have a laser; whichever had a button pressed last
+// holds the pointer.
 struct Pointer {
-  bool  aimed = false;      // the hand is tracked and the laser meets the screen's plane
+  bool  aimed = false;      // a laser is tracked and meets the screen's plane
   bool  onScreen = false;   // ...inside the screen
   float x = 0.0f, y = 0.0f;
-  bool  pinched = false;    // thumb on index finger: the button, held
+  bool  pinched = false;    // its trigger, or thumb on index finger: the left button, held
+  bool  side = false;       // its side button: the right button, held
+  bool  switched = false;   // the other laser took the pointer this frame
+  // Both side buttons held and both lasers on the screen's plane: the other
+  // laser's spot, for a pinch-to-zoom between the two.
+  bool  pair = false;
+  float otherX = 0.0f, otherY = 0.0f;
 };
 
 class Session {

@@ -8,9 +8,12 @@
 namespace sb::inject {
 namespace {
 
-bool held = false;
+bool held[2] = {false, false};
 
-GLFWwindow* Window() { return static_cast<GLFWwindow*>(GetWindowHandle()); }
+// GLFW's window, whose context is the one current. Not raylib's
+// GetWindowHandle, which on Windows is the native HWND -- passed to GLFW as its
+// own window, the first call crashed.
+GLFWwindow* Window() { return glfwGetCurrentContext(); }
 
 }  // namespace
 
@@ -24,17 +27,27 @@ void Pointer(float x, float y) {
   if (raylibs != nullptr) raylibs(window, static_cast<double>(x), static_cast<double>(y));
 }
 
-void Button(bool down) {
-  if (down == held) return;
+void Button(bool down, Which which) {
+  const int index = which == Which::Left ? 0 : 1;
+  if (down == held[index]) return;
   GLFWwindow* window = Window();
   if (window == nullptr) return;
   const GLFWmousebuttonfun raylibs = glfwSetMouseButtonCallback(window, nullptr);
   glfwSetMouseButtonCallback(window, raylibs);
   if (raylibs == nullptr) return;
-  raylibs(window, GLFW_MOUSE_BUTTON_LEFT, down ? GLFW_PRESS : GLFW_RELEASE, 0);
-  held = down;
+  raylibs(window, which == Which::Left ? GLFW_MOUSE_BUTTON_LEFT : GLFW_MOUSE_BUTTON_RIGHT,
+          down ? GLFW_PRESS : GLFW_RELEASE, 0);
+  held[index] = down;
 }
 
-bool Held() { return held; }
+bool Held(Which which) { return held[which == Which::Left ? 0 : 1]; }
+
+void Scroll(float amount) {
+  GLFWwindow* window = Window();
+  if (window == nullptr || amount == 0.0f) return;
+  const GLFWscrollfun raylibs = glfwSetScrollCallback(window, nullptr);
+  glfwSetScrollCallback(window, raylibs);
+  if (raylibs != nullptr) raylibs(window, 0.0, static_cast<double>(amount));
+}
 
 }  // namespace sb::inject

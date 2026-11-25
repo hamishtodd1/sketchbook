@@ -391,6 +391,13 @@ struct Session::State {
   // Without that, a runtime may show the room wherever the frame is left
   // transparent (Virtual Desktop's way).
   XrEnvironmentBlendMode          blendMode = XR_ENVIRONMENT_BLEND_MODE_OPAQUE;
+  // **Virtual Desktop shows the room by chroma key**: it offers no passthrough
+  // layer and no ALPHA_BLEND, but swaps one colour, magenta unless changed, for
+  // the cameras' picture. So behind everything is a magenta quad, held in front
+  // of the eyes and far off; the screen and the laser are drawn over it.
+  bool                            keyed = false;
+  XrSwapchain                     key = XR_NULL_HANDLE;
+  std::vector<XrSwapchainImageOpenGLKHR> keyImages;
 
   // The right hand, if the runtime tracks hands.
   PFN_xrCreateHandTrackerEXT  createHandTracker = nullptr;
@@ -415,12 +422,45 @@ struct Session::State {
   bool  holed = false;
   float holeX = 0.0f, holeY = 0.0f, holeRadius = 0.0f;
 
-  // The laser, smoothed, and what it met.
-  bool  laser = false;
-  V3    origin, direction{0.0f, 0.0f, -1.0f};
-  V3    end;
-  bool  dot = false;
-  bool  pinched = false;
+  // **Both controllers point**, each with a laser of its own; the right hand's
+  // index finger, while it is tracked, is the right one. There is one pointer:
+  // whichever had a button pressed last holds it, and the other's laser is
+  // drawn fainter. The trigger (or the pinch) is the left button, the side
+  // button the right, and both side buttons at once are a pinch-to-zoom.
+  XrActionSet controls = XR_NULL_HANDLE;
+  XrAction    aimAction = XR_NULL_HANDLE;
+  XrAction    triggerAction = XR_NULL_HANDLE;
+  XrAction    sideAction = XR_NULL_HANDLE;
+  XrPath      handPaths[2] = {XR_NULL_PATH, XR_NULL_PATH};   // left, right
+  bool        controlsReady = false;   // every step of making them succeeded
+  // Frames the head has been tracked for. The screen is put in front of it
+  // only once that has settled: the first poses a runtime gives can be from
+  // before it knows where the head is -- the floor, once.
+  int         headFrames = 0;
+
+  static constexpr int kLeft = 0, kRight = 1;
+  struct Ray {
+    XrSpace aimSpace = XR_NULL_HANDLE;
+    // **The laser holds still while the trigger is being pulled.** Pulling it
+    // jerks the controller, and a knob is a few millimetres across: the click
+    // lands where the laser was when the pull began, and the laser goes on
+    // following the controller once the press has been made.
+    bool holding = false;
+    bool wasSteadying = false;
+    V3   heldOrigin, heldDirection;
+    // The laser, smoothed, and what it met.
+    bool laser = false;
+    V3   origin, direction{0.0f, 0.0f, -1.0f};
+    V3   end;
+    bool dot = false;
+    bool pinched = false;   // the trigger, or the pinch
+    bool side = false;      // the side button
+    // Where it meets the screen's plane, in the window's pixels.
+    bool  aimed = false, onScreen = false;
+    float x = 0.0f, y = 0.0f;
+  };
+  Ray rays[2];
+  int active = kRight;
 
   // GL.
   GLuint framebuffer = 0;
@@ -587,6 +627,110 @@ struct Session::State {
     xrReleaseSwapchainImage(swapchain, nullptr);
   }
 
+  // Both controllers' aim, trigger and side button, bound for Touch
+  // controllers and for the plainest controller there is (which has no side
+  // button). Failing any of it leaves the hand.
+  void MakeControls() {
+    XrActionSetCreateInfo set{XR_TYPE_ACTION_SET_CREATE_INFO};
+    std::strcpy(set.actionSetName, "pointing");
+    std::strcpy(set.localizedActionSetName, "Pointing");
+    if (XR_FAILED(xrCreateActionSet(instance, &set, &controls))) return;
+    const auto path = [&](const char* name) {
+      XrPath out = XR_NULL_PATH;
+      xrStringToPath(instance, name, &out);
+      return out;
+    };
+    handPaths[kLeft] = path("/user/hand/left");
+    handPaths[kRight] = path("/user/hand/right");
+    const auto action = [&](const char* name, const char* shown, XrActionType type, XrAction* out) {
+      XrActionCreateInfo info{XR_TYPE_ACTION_CREATE_INFO};
+      std::strcpy(info.actionName, name);
+      std::strcpy(info.localizedActionName, shown);
+      info.actionType = type;
+      info.countSubactionPaths = 2;
+      info.subactionPaths = handPaths;
+      return XR_SUCCEEDED(xrCreateAction(controls, &info, out));
+    };
+    if (!action("aim", "Aim", XR_ACTION_TYPE_POSE_INPUT, &aimAction) ||
+        !action("click", "Click", XR_ACTION_TYPE_FLOAT_INPUT, &triggerAction) ||
+        !action("side", "Right button", XR_ACTION_TYPE_FLOAT_INPUT, &sideAction)) {
+      return;
+    }
+    const auto suggest = [&](const char* profile,
+                             const std::vector<XrActionSuggestedBinding>& bindings) -> XrResult {
+      XrInteractionProfileSuggestedBinding suggested{XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING};
+      suggested.interactionProfile = path(profile);
+      suggested.countSuggestedBindings = static_cast<uint32_t>(bindings.size());
+      suggested.suggestedBindings = bindings.data();
+      return xrSuggestInteractionProfileBindings(instance, &suggested);
+    };
+    const XrResult touch = suggest(
+        "/interaction_profiles/oculus/touch_controller",
+        {{aimAction, path("/user/hand/left/input/aim/pose")},
+         {aimAction, path("/user/hand/right/input/aim/pose")},
+         {triggerAction, path("/user/hand/left/input/trigger/value")},
+         {triggerAction, path("/user/hand/right/input/trigger/value")},
+         {sideAction, path("/user/hand/left/input/squeeze/value")},
+         {sideAction, path("/user/hand/right/input/squeeze/value")}});
+    const XrResult simple = suggest(
+        "/interaction_profiles/khr/simple_controller",
+        {{aimAction, path("/user/hand/left/input/aim/pose")},
+         {aimAction, path("/user/hand/right/input/aim/pose")},
+         {triggerAction, path("/user/hand/left/input/select/click")},
+         {triggerAction, path("/user/hand/right/input/select/click")}});
+    XrSessionActionSetsAttachInfo attach{XR_TYPE_SESSION_ACTION_SETS_ATTACH_INFO};
+    attach.countActionSets = 1;
+    attach.actionSets = &controls;
+    const XrResult attached = xrAttachSessionActionSets(session, &attach);
+    bool spaced = XR_SUCCEEDED(attached);
+    for (int side = 0; side < 2 && spaced; ++side) {
+      XrActionSpaceCreateInfo space{XR_TYPE_ACTION_SPACE_CREATE_INFO};
+      space.action = aimAction;
+      space.subactionPath = handPaths[side];
+      space.poseInActionSpace = {{0.0f, 0.0f, 0.0f, 1.0f}, {0.0f, 0.0f, 0.0f}};
+      spaced = XR_SUCCEEDED(xrCreateActionSpace(session, &space, &rays[side].aimSpace));
+    }
+    // DIAG-HAND: what the runtime made of it.
+    std::fprintf(stderr, "VR: controller bindings %d %d, attached %d, aim spaces %d\n",
+                 static_cast<int>(touch), static_cast<int>(simple), static_cast<int>(attached),
+                 spaced ? 1 : 0);
+    controlsReady = spaced;
+  }
+
+  // One hand's value of a trigger or a side button, 0 to 1.
+  float Squeezed(XrAction action, int side) {
+    XrActionStateGetInfo get{XR_TYPE_ACTION_STATE_GET_INFO};
+    get.action = action;
+    get.subactionPath = handPaths[side];
+    XrActionStateFloat state{XR_TYPE_ACTION_STATE_FLOAT};
+    return XR_SUCCEEDED(xrGetActionStateFloat(session, &get, &state)) && state.isActive
+               ? state.currentState
+               : 0.0f;
+  }
+
+  // Where a controller points, and whether its trigger and side button are
+  // in. False when it is not tracked.
+  bool Controller(int side, V3* from, V3* along, bool* pressed, bool* steadying, bool* sided) {
+    const Ray& ray = rays[side];
+    XrSpaceLocation where{XR_TYPE_SPACE_LOCATION};
+    if (ray.aimSpace == XR_NULL_HANDLE ||
+        XR_FAILED(xrLocateSpace(ray.aimSpace, room, frame.predictedDisplayTime, &where)) ||
+        (where.locationFlags & XR_SPACE_LOCATION_POSITION_VALID_BIT) == 0 ||
+        (where.locationFlags & XR_SPACE_LOCATION_ORIENTATION_VALID_BIT) == 0) {
+      return false;
+    }
+    *from = From(where.pose.position);
+    *along = Rotate(where.pose.orientation, {0.0f, 0.0f, -1.0f});
+    // Two thresholds, as the pinch has, so they do not chatter; and a pull
+    // begun.
+    const float trigger = Squeezed(triggerAction, side);
+    const float grip = Squeezed(sideAction, side);
+    *pressed = ray.pinched ? trigger > 0.35f : trigger > 0.65f;
+    *steadying = trigger > 0.08f;
+    *sided = ray.side ? grip > 0.35f : grip > 0.65f;
+    return true;
+  }
+
   void Place() {
     // In front of the face, level: facing back along the way the head faces,
     // turned only about the vertical, so a head tilted while re-centring does
@@ -606,10 +750,66 @@ struct Session::State {
 
   void Track(int width, int height, Pointer* pointer) {
     *pointer = {};
-    if (hand == XR_NULL_HANDLE) {
-      laser = false;
-      return;
+    bool synced = false;
+    if (controlsReady) {
+      const XrActiveActionSet activeSet{controls, XR_NULL_PATH};
+      XrActionsSyncInfo sync{XR_TYPE_ACTIONS_SYNC_INFO};
+      sync.countActiveActionSets = 1;
+      sync.activeActionSets = &activeSet;
+      synced = XR_SUCCEEDED(xrSyncActions(session, &sync));
     }
+    const int before = active;
+    for (int side = 0; side < 2; ++side) {
+      Ray& ray = rays[side];
+      V3   from, along;
+      bool pressed = false, steadying = false, sided = false;
+      const bool wasPinched = ray.pinched;
+      const bool wasSided = ray.side;
+      const bool found =
+          (side == kRight && TrackHand(&from, &along, &pressed)) ||
+          (synced && Controller(side, &from, &along, &pressed, &steadying, &sided));
+      if (!found) {
+        const XrSpace space = ray.aimSpace;
+        ray = Ray{};
+        ray.aimSpace = space;
+        continue;
+      }
+      if (!steadying) {
+        ray.holding = false;
+      } else if (!ray.wasSteadying && ray.laser) {
+        ray.heldOrigin = ray.origin;
+        ray.heldDirection = ray.direction;
+        ray.holding = true;
+      }
+      if (ray.holding && wasPinched && pressed) ray.holding = false;   // pressed a frame ago: let it move
+      ray.wasSteadying = steadying;
+      Aim(side, width, height, from, along, pressed, sided);
+      // A button pressed takes the pointer.
+      if ((pressed && !wasPinched) || (sided && !wasSided)) active = side;
+    }
+    // And one that has gone out of sight leaves it to the other.
+    if (!rays[active].laser && rays[1 - active].laser) active = 1 - active;
+
+    const Ray& held = rays[active];
+    const Ray& other = rays[1 - active];
+    pointer->aimed = held.aimed;
+    pointer->onScreen = held.onScreen;
+    pointer->x = held.x;
+    pointer->y = held.y;
+    pointer->pinched = held.pinched;
+    pointer->side = held.side;
+    pointer->switched = active != before;
+    pointer->pair = held.side && other.side && held.aimed && other.aimed;
+    pointer->otherX = other.x;
+    pointer->otherY = other.y;
+  }
+
+  // The right hand: the laser out of the index finger, along it, and the
+  // pinch. False when it is not tracked.
+  bool TrackHand(V3* from, V3* along, bool* pressed) {
+    fingertipKnown = false;
+    handKnown = false;
+    if (hand == XR_NULL_HANDLE) return false;
     XrHandJointLocationsEXT located{XR_TYPE_HAND_JOINT_LOCATIONS_EXT};
     located.jointCount = XR_HAND_JOINT_COUNT_EXT;
     located.jointLocations = joints;
@@ -619,8 +819,6 @@ struct Session::State {
     const auto valid = [&](int j) {
       return (joints[j].locationFlags & XR_SPACE_LOCATION_POSITION_VALID_BIT) != 0;
     };
-    fingertipKnown = false;
-    handKnown = false;
     // Said when it changes, so a hand that never arrives can be told from one
     // the runtime will not locate. DIAG-HAND
     const XrResult found = locateHandJoints(hand, &info, &located);
@@ -634,9 +832,7 @@ struct Session::State {
     if (XR_FAILED(found) || !located.isActive ||
         !valid(XR_HAND_JOINT_INDEX_TIP_EXT) || !valid(XR_HAND_JOINT_INDEX_PROXIMAL_EXT) ||
         !valid(XR_HAND_JOINT_THUMB_TIP_EXT)) {
-      laser = false;
-      pinched = false;
-      return;
+      return false;
     }
     const V3 tip = From(joints[XR_HAND_JOINT_INDEX_TIP_EXT].pose.position);
     const V3 knuckle = From(joints[XR_HAND_JOINT_INDEX_PROXIMAL_EXT].pose.position);
@@ -644,42 +840,61 @@ struct Session::State {
     fingertipKnown = true;
     handKnown = true;
     const V3 thumb = From(joints[XR_HAND_JOINT_THUMB_TIP_EXT].pose.position);
+    *from = tip;
+    *along = Normalised(tip - knuckle);   // from the knuckle through the tip
+    const float gap = Length(thumb - tip);
+    *pressed = rays[kRight].pinched ? gap < kPinchOff : gap < kPinchOn;
+    return true;
+  }
 
-    // Out of the finger, along it: from the knuckle through the tip.
-    const V3 aim = Normalised(tip - knuckle);
+  // One laser from `from` along `aim`, smoothed, and where it meets the screen.
+  void Aim(int side, int width, int height, V3 from, V3 aim, bool pressed, bool sided) {
+    Ray& ray = rays[side];
+    // With the right controller, its tip is the fingertip there is: what the
+    // camera is put at, and what matching the camera marks.
+    if (side == kRight && !fingertipKnown) {
+      fingertip = from;
+      fingertipKnown = true;
+    }
+    const V3 tip = from;
     const float period = frame.predictedDisplayPeriod > 0
                              ? static_cast<float>(frame.predictedDisplayPeriod) * 1e-9f
                              : 1.0f / 72.0f;
-    const float follow = laser ? 1.0f - std::exp(-period / kSmoothing) : 1.0f;
-    origin = origin + (tip - origin) * follow;
-    direction = Normalised(direction + (aim - direction) * follow);
-    laser = true;
-
-    const float gap = Length(thumb - tip);
-    pinched = pinched ? gap < kPinchOff : gap < kPinchOn;
+    const float follow = ray.laser ? 1.0f - std::exp(-period / kSmoothing) : 1.0f;
+    if (ray.holding) {
+      ray.origin = ray.heldOrigin;
+      ray.direction = ray.heldDirection;
+    } else {
+      ray.origin = ray.origin + (tip - ray.origin) * follow;
+      ray.direction = Normalised(ray.direction + (aim - ray.direction) * follow);
+    }
+    ray.laser = true;
+    ray.pinched = pressed;
+    ray.side = sided;
 
     // Where it meets the screen's plane, and where on the screen that is.
     const V3 centre = From(screenPose.position);
     const V3 normal = Rotate(screenPose.orientation, {0.0f, 0.0f, 1.0f});
-    const float facing = Dot(direction, normal);
-    end = origin + direction * kBeamReach;
-    dot = false;
-    pointer->pinched = pinched;
+    const float facing = Dot(ray.direction, normal);
+    ray.end = ray.origin + ray.direction * kBeamReach;
+    ray.dot = false;
+    ray.aimed = false;
+    ray.onScreen = false;
     if (facing < -1e-4f) {
-      const float t = Dot(centre - origin, normal) / facing;
+      const float t = Dot(centre - ray.origin, normal) / facing;
       if (t > 0.0f) {
-        const V3 hit = origin + direction * t;
+        const V3 hit = ray.origin + ray.direction * t;
         const V3 local = Rotate(Conjugate(screenPose.orientation), hit - centre);
         const float u = local.x / kScreenWidth + 0.5f;
         const float v = local.y / screenHeight + 0.5f;
-        pointer->aimed = true;
-        pointer->onScreen = u >= 0.0f && u <= 1.0f && v >= 0.0f && v <= 1.0f;
-        pointer->x = u * static_cast<float>(width);
-        pointer->y = (1.0f - v) * static_cast<float>(height);
-        if (t < kBeamReach * 2.0f) end = hit;
+        ray.aimed = true;
+        ray.onScreen = u >= 0.0f && u <= 1.0f && v >= 0.0f && v <= 1.0f;
+        ray.x = u * static_cast<float>(width);
+        ray.y = (1.0f - v) * static_cast<float>(height);
+        if (t < kBeamReach * 2.0f) ray.end = hit;
         // A hair in front of the screen, so it is not lost in it.
-        dot = pointer->onScreen;
-        if (dot) end = hit + normal * 0.002f;
+        ray.dot = ray.onScreen;
+        if (ray.dot) ray.end = hit + normal * 0.002f;
       }
     }
   }
@@ -792,9 +1007,14 @@ struct Session::State {
     glDrawArrays(GL_TRIANGLES, 0, 6);
   }
 
-  // One eye's laser: the beam, then the dot.
-  void DrawLaser(const XrView& view) {
-    if (!laser) return;
+  // One eye's view of a laser: the beam, then the dot. The one not holding the
+  // pointer is fainter.
+  void DrawLaser(const XrView& view, const Ray& ray, bool faint) {
+    if (!ray.laser) return;
+    const V3& origin = ray.origin;
+    const V3& end = ray.end;
+    const bool dot = ray.dot;
+    const float strength = faint ? 0.4f : 1.0f;
     const M4 viewProjection = Multiply(Projection(view.fov, 0.02f, 50.0f), ViewOf(view.pose));
     const V3 eye = From(view.pose.position);
     std::vector<float> vertices;
@@ -811,7 +1031,7 @@ struct Session::State {
     vertex(end + side, 1.0f, 1.0f);
     vertex(end - side, -1.0f, 1.0f);
     // The dot faces the eye outright.
-    const float radius = pinched ? kDotRadius * 1.4f : kDotRadius;
+    const float radius = ray.pinched || ray.side ? kDotRadius * 1.4f : kDotRadius;
     const V3 right = Rotate(view.pose.orientation, {1.0f, 0.0f, 0.0f}) * radius;
     const V3 up = Rotate(view.pose.orientation, {0.0f, 1.0f, 0.0f}) * radius;
     if (dot) {
@@ -829,12 +1049,18 @@ struct Session::State {
     gl.BufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(vertices.size() * sizeof(float)),
                   vertices.data(), GL_STREAM_DRAW);
     gl.Uniform1f(diskAt, 0.0f);
-    gl.Uniform4f(colourAt, 0.75f, 0.9f, 1.0f, 0.85f);
+    // The shader premultiplies; fainter is less alpha.
+    const auto colour = [&](float r, float g, float b, float a) {
+      gl.Uniform4f(colourAt, r, g, b, a * strength);
+    };
+    colour(0.75f, 0.9f, 1.0f, 0.85f);
     glDrawArrays(GL_TRIANGLES, 0, 6);
     if (dot) {
       gl.Uniform1f(diskAt, 1.0f);
-      if (pinched) gl.Uniform4f(colourAt, 1.0f, 0.85f, 0.3f, 1.0f);
-      else gl.Uniform4f(colourAt, 1.0f, 1.0f, 1.0f, 0.95f);
+      // Gold for the left button, blue for the right.
+      if (ray.pinched) colour(1.0f, 0.85f, 0.3f, 1.0f);
+      else if (ray.side) colour(0.45f, 0.75f, 1.0f, 1.0f);
+      else colour(1.0f, 1.0f, 1.0f, 0.95f);
       glDrawArrays(GL_TRIANGLES, 6, 6);
     }
   }
@@ -1117,11 +1343,26 @@ bool Session::Start(std::string* error, std::string* notes) {
     std::vector<XrEnvironmentBlendMode> offered(modes);
     xrEnumerateEnvironmentBlendModes(s.instance, s.system, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO,
                                      modes, &modes, offered.data());
+    // DIAG-PASSTHROUGH: what the runtime offers, to find the way to the room.
+    std::fprintf(stderr, "VR: passthrough extension %d, supported %d, created %d; blend modes",
+                 passthroughOffered ? 1 : 0, seeThrough ? 1 : 0,
+                 s.passthrough != XR_NULL_HANDLE ? 1 : 0);
+    for (const XrEnvironmentBlendMode mode : offered) std::fprintf(stderr, " %d", static_cast<int>(mode));
+    std::fprintf(stderr, "\n");
+    XrInstanceProperties runtime{XR_TYPE_INSTANCE_PROPERTIES};
+    xrGetInstanceProperties(s.instance, &runtime);
+    const bool virtualDesktop = std::strstr(runtime.runtimeName, "Virtual") != nullptr ||
+                                std::strstr(runtime.runtimeName, "VDXR") != nullptr;
+    std::fprintf(stderr, "VR: runtime %s\n", runtime.runtimeName);   // DIAG-PASSTHROUGH
+    std::string ignored;
     if (std::find(offered.begin(), offered.end(), XR_ENVIRONMENT_BLEND_MODE_ALPHA_BLEND) !=
         offered.end()) {
       s.blendMode = XR_ENVIRONMENT_BLEND_MODE_ALPHA_BLEND;
+    } else if (virtualDesktop && s.MakeSwapchain(16, 16, &s.key, &s.keyImages, &ignored)) {
+      s.keyed = true;
+      *notes += "passthrough unless Virtual Desktop's own is on, keyed on magenta; ";
     } else {
-      *notes += "no passthrough (Meta Quest Link: Settings > Beta > Passthrough over Meta Quest "
+      *notes += "passthrough (Meta Quest Link: Settings > Beta > Passthrough over Meta Quest "
                 "Link); ";
     }
   }
@@ -1135,9 +1376,10 @@ bool Session::Start(std::string* error, std::string* notes) {
     if (XR_FAILED(s.createHandTracker(s.session, &handInfo, &s.hand))) s.hand = XR_NULL_HANDLE;
   }
   if (s.hand == XR_NULL_HANDLE) {
-    *notes += "no hand tracking (Meta Quest Link: Settings > Beta > Developer Runtime "
-              "Features); ";
+    *notes += "hand tracking (Meta Quest Link: Settings > Beta > Developer Runtime Features; "
+              "Virtual Desktop: forward hand tracking) -- the right controller points instead; ";
   }
+  s.MakeControls();
   return true;
 }
 
@@ -1151,12 +1393,17 @@ void Session::Stop() {
   if (s.vertexArray != 0) s.gl.DeleteVertexArrays(1, &s.vertexArray);
   if (s.buffer != 0) s.gl.DeleteBuffers(1, &s.buffer);
   if (s.hand != XR_NULL_HANDLE) s.destroyHandTracker(s.hand);
+  for (const State::Ray& ray : s.rays) {
+    if (ray.aimSpace != XR_NULL_HANDLE) xrDestroySpace(ray.aimSpace);
+  }
+  if (s.controls != XR_NULL_HANDLE) xrDestroyActionSet(s.controls);   // and its actions
   if (s.passthroughLayer != XR_NULL_HANDLE) s.destroyPassthroughLayer(s.passthroughLayer);
   if (s.passthrough != XR_NULL_HANDLE) s.destroyPassthrough(s.passthrough);
   for (Eye& eye : s.eyes) {
     if (eye.swapchain != XR_NULL_HANDLE) xrDestroySwapchain(eye.swapchain);
   }
   if (s.screen != XR_NULL_HANDLE) xrDestroySwapchain(s.screen);
+  if (s.key != XR_NULL_HANDLE) xrDestroySwapchain(s.key);
   if (s.head != XR_NULL_HANDLE) xrDestroySpace(s.head);
   if (s.room != XR_NULL_HANDLE) xrDestroySpace(s.room);
   if (s.session != XR_NULL_HANDLE) xrDestroySession(s.session);
@@ -1282,7 +1529,8 @@ bool Session::BeginFrame(int width, int height, Pointer* pointer) {
       (where.locationFlags & XR_SPACE_LOCATION_ORIENTATION_VALID_BIT) != 0) {
     s.headPose = where.pose;
     s.headKnown = true;
-    if (!s.placed) s.Place();
+    // Half a second in, rather than the first frame: see `headFrames`.
+    if (!s.placed && ++s.headFrames >= 45) s.Place();
   }
 
   if (width > 0 && height > 0) {
@@ -1310,6 +1558,7 @@ void Session::EndFrame(int width, int height) {
   saved.Save();
   std::vector<XrCompositionLayerBaseHeader*> layers;
   XrCompositionLayerPassthroughFB      passthrough{XR_TYPE_COMPOSITION_LAYER_PASSTHROUGH_FB};
+  XrCompositionLayerQuad               backdrop{XR_TYPE_COMPOSITION_LAYER_QUAD};
   XrCompositionLayerQuad               quad{XR_TYPE_COMPOSITION_LAYER_QUAD};
   XrCompositionLayerProjection         projection{XR_TYPE_COMPOSITION_LAYER_PROJECTION};
   XrCompositionLayerProjectionView     projected[2] = {{XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW},
@@ -1322,6 +1571,21 @@ void Session::EndFrame(int width, int height) {
     if (s.passthroughLayer != XR_NULL_HANDLE) {
       passthrough.layerHandle = s.passthroughLayer;
       layers.push_back(reinterpret_cast<XrCompositionLayerBaseHeader*>(&passthrough));
+    }
+    // The key colour, filling the view: 50 m off and 400 m across, so no turn
+    // of the eyes finds its edge.
+    if (s.keyed && s.Acquire(s.key, s.keyImages) != 0) {
+      glViewport(0, 0, 16, 16);
+      glClearColor(1.0f, 0.0f, 1.0f, 1.0f);
+      glClear(GL_COLOR_BUFFER_BIT);
+      s.Release(s.key);
+      backdrop.space = s.head;
+      backdrop.eyeVisibility = XR_EYE_VISIBILITY_BOTH;
+      backdrop.subImage.swapchain = s.key;
+      backdrop.subImage.imageRect = {{0, 0}, {16, 16}};
+      backdrop.pose = {{0.0f, 0.0f, 0.0f, 1.0f}, {0.0f, 0.0f, -50.0f}};
+      backdrop.size = {400.0f, 400.0f};
+      layers.push_back(reinterpret_cast<XrCompositionLayerBaseHeader*>(&backdrop));
     }
 
     // The window's frame, copied as it is into the screen's image -- and
@@ -1338,7 +1602,7 @@ void Session::EndFrame(int width, int height) {
         s.screenW = s.screenH = 0;
       }
     }
-    if (s.screen != XR_NULL_HANDLE && s.Acquire(s.screen, s.screenImages) != 0) {
+    if (s.placed && s.screen != XR_NULL_HANDLE && s.Acquire(s.screen, s.screenImages) != 0) {
       s.gl.BindFramebuffer(GL_READ_FRAMEBUFFER, 0);
       s.gl.BlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL_COLOR_BUFFER_BIT,
                            GL_NEAREST);
@@ -1372,7 +1636,9 @@ void Session::EndFrame(int width, int height) {
       s.gl.BlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
       s.gl.BlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
       s.DrawSmiley(s.views[i]);
-      s.DrawLaser(s.views[i]);
+      for (int side = 0; side < 2; ++side) {
+        s.DrawLaser(s.views[i], s.rays[side], side != s.active);
+      }
       s.Release(eye.swapchain);
       projected[i].pose = s.views[i].pose;
       projected[i].fov = s.views[i].fov;

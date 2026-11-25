@@ -104,12 +104,15 @@ for neither).
 **VR**, in the Escape menu (or `--vr`), shows the canvas in a headset as a screen
 in the room, over passthrough; the window goes on showing it too. A Quest needs
 Meta Quest Link, with *Developer Runtime Features* and *Passthrough over Meta
-Quest Link* on under Settings > Beta.
+Quest Link* on under Settings > Beta. Or Virtual Desktop, with its passthrough
+on, keyed on magenta (the space behind the screen is painted that colour).
 
 | Input | Action |
 | --- | --- |
 | Point your right index finger | The laser; where it meets the screen is the pointer |
 | Pinch (right thumb to index finger) | Click; hold to drag |
+| Point either controller; its trigger / its side button | The laser; left click / right click. The last one pressed holds the pointer |
+| Both side buttons, then move the controllers | Pan; pull the dots apart to zoom in |
 | `F2` | Put the screen in front of you again |
 | `F3`, with your right index fingertip on the phone filming you | That is where the camera is: a smiley stands there, and the screen has a hole where it is behind it |
 | **Escape menu** > Match the camera to the room | The phone's picture, live: pinch where it can see your hand, hold still, then point at your fingertip in the frozen picture and pinch on it. Ten or more, near the phone and far from it; the yellow dots should then sit on your hand. `Enter` keeps it, `Backspace` takes the last back, `Escape` leaves |

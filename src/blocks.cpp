@@ -827,6 +827,19 @@ std::string CodeBlock::FreshName() const {
     for (const mathprogram::Variable& variable : program_.variables()) {
       if (variable.name == name) return true;
     }
+    // Nor one another box defines: a name means one thing on a canvas, so
+    // taking it would be a mistake the moment it was written.
+    if (canvas_ != nullptr) {
+      for (const auto& [defined, home] : canvas_->unshared) {
+        if (defined == name) return true;
+      }
+      for (const mathprogram::SharedValue& value : canvas_->values) {
+        if (value.name == name) return true;
+      }
+      for (const mathprogram::SharedFunction& fn : canvas_->functions) {
+        if (fn.name == name) return true;
+      }
+    }
     // Not only the declared ones: a name written anywhere in the box is taken,
     // whether or not the build that would have told us so has finished.
     for (const std::string& line : lines_) {

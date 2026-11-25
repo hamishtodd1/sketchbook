@@ -1214,15 +1214,22 @@ him, and the canvas added to the phone's picture afterwards.
 - **Desktop VR**: a headset on a cable (a Quest 2, through Meta Quest Link). The
   window goes on showing the canvas as it always has; the headset shows the same
   frame as **a screen standing in the room, over passthrough**.
-- **The screen stays where it is put**: in front of the face when VR starts,
-  level, and F2 puts it there again. It does not follow the head.
+- **The screen stays where it is put**: in front of the face half a second
+  after VR starts (the first moments' head can be anywhere), level, and F2
+  puts it there again. It does not follow the head.
 - **A laser from the right index finger is the pointer**, always: where it meets
   the screen is where the pointer is. **A pinch on that hand is the button** --
   pressed only on the screen, so a pinch begun off it and swung on does not
   click, and a drag that leaves the screen holds until the pinch lets go. The
-  left hand is not read. *Decided, not built*: **the right controller does the
-  same** -- its ray the laser, its trigger the pinch -- for when hands are
-  fiddly.
+  left hand is not read.
+- **Both controllers point**, for when hands are fiddly: each has a laser, its
+  trigger the pinch, **its side button the right button**. There is one pointer,
+  and whichever controller last had a button pressed holds it; the other's
+  laser is fainter. **Both side buttons at once are a pinch-to-zoom**: the point
+  between the two dots pans as a right-drag does, and pulling them apart zooms
+  in, as the wheel does -- so over a number line it is that line's scroll and
+  scale. The right controller's tip touching the phone is a fingertip touching
+  it.
 - **The keyboard is the keyboard.** A hand down at the keys points at nothing,
   and the mouse is the mouse again until it comes back up.
 - From the Escape menu's **VR** button, or `--vr`.

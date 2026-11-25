@@ -138,7 +138,10 @@ void App::StartVr() {
 void App::StopVr() {
   if (!vr_) return;
   match_.reset();
-  if (inject::Held()) inject::Button(false);
+  if (inject::Held(inject::Which::Left)) inject::Button(false, inject::Which::Left);
+  if (inject::Held(inject::Which::Right)) inject::Button(false, inject::Which::Right);
+  vrSideWasted_ = false;
+  vrPair_ = false;
   vr_->Stop();
   vr_.reset();
   options_.vr = false;
@@ -163,20 +166,69 @@ void App::VrBeginFrame() {
   xr::Pointer pointer;
   vr_->BeginFrame(GetScreenWidth(), GetScreenHeight(), &pointer);
   vrPinched_ = pointer.pinched;
+  const auto letGo = [] {
+    if (inject::Held(inject::Which::Left)) inject::Button(false, inject::Which::Left);
+    if (inject::Held(inject::Which::Right)) inject::Button(false, inject::Which::Right);
+  };
   if (!pointer.aimed) {
     // The hand went out of sight -- or down to the keyboard -- and the mouse
     // is the mouse again. Nothing is left held.
-    if (inject::Held()) inject::Button(false);
+    letGo();
     vrPinchWasted_ = false;
+    vrSideWasted_ = false;
+    vrPair_ = false;
     return;
   }
+
+  // **Both side buttons are two fingers**: the point between the dots is the
+  // pointer, held down on the right button, so moving both pans as a right-drag
+  // does; and how far apart they are is the wheel, so pulling them apart zooms
+  // in about that point, as a pinch on a touchscreen does. Over a number line
+  // that is its scroll and its scale, as it is with the mouse.
+  if (pointer.pair) {
+    const float x = (pointer.x + pointer.otherX) * 0.5f;
+    const float y = (pointer.y + pointer.otherY) * 0.5f;
+    const float spread = std::hypot(pointer.x - pointer.otherX, pointer.y - pointer.otherY);
+    inject::Pointer(x, y);
+    if (!vrPair_) {
+      // The pointer jumps to the middle this frame and is pressed the next, so
+      // the jump is not read as a drag.
+      letGo();
+      vrPair_ = true;
+    } else {
+      inject::Button(true, inject::Which::Right);
+      if (vrSpread_ > 1.0f && spread > 1.0f) {
+        inject::Scroll(std::log(spread / vrSpread_) / std::log(1.15f));
+      }
+    }
+    vrSpread_ = spread;
+    return;
+  }
+  if (vrPair_) {
+    // One let go: the other is still held, but a new press is wanted before it
+    // is a right button again.
+    letGo();
+    vrPair_ = false;
+    vrSideWasted_ = true;
+  }
+
   inject::Pointer(pointer.x, pointer.y);
-  // A pinch presses only on the screen; one begun off it is spent there, so
-  // pinching and then swinging onto the screen does not click. A drag that
-  // leaves the screen goes on until the pinch lets go.
-  if (!pointer.pinched) vrPinchWasted_ = false;
-  if (pointer.pinched && !inject::Held() && !pointer.onScreen) vrPinchWasted_ = true;
-  inject::Button(pointer.pinched && (inject::Held() || !vrPinchWasted_));
+  // The other laser took the pointer: what the first was holding is let go, and
+  // what the new one presses is pressed next frame, once the pointer is there.
+  if (pointer.switched) {
+    letGo();
+    return;
+  }
+  // A press only on the screen; one begun off it is spent there, so pressing
+  // and then swinging onto the screen does not click. A drag that leaves the
+  // screen goes on until the button lets go.
+  const auto press = [&](bool down, bool* wasted, inject::Which which) {
+    if (!down) *wasted = false;
+    if (down && !inject::Held(which) && !pointer.onScreen) *wasted = true;
+    inject::Button(down && (inject::Held(which) || !*wasted), which);
+  };
+  press(pointer.pinched, &vrPinchWasted_, inject::Which::Left);
+  press(pointer.side, &vrSideWasted_, inject::Which::Right);
 }
 
 namespace {

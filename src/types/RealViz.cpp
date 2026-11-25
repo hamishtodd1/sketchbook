@@ -1228,6 +1228,11 @@ bool AxisPanel::HandleInput(const Viewport& viewport, FontStore& fonts, const Bl
       return true;
     }
 
+    // On a marker that cannot be taken hold of -- a derived value, or any value
+    // on a viz that says no drag -- a press does nothing. The hover did not
+    // offer a new value there, so the press does not make one.
+    if (OverMarker(i, pointer, viewport, fonts)) return true;
+
     // Anywhere else on the axis: a new value, put exactly where you put it.
     // The drag that made it goes straight on into holding it, so making a
     // marker and moving one are one gesture rather than two.
