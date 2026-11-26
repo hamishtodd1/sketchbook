@@ -57,7 +57,7 @@ inline constexpr const char* kAspectNames[kAspectCount] = {"3:2", "16:9", "4:3",
 // What the menu is asking the app to do this frame.
 enum class MenuAction { None, NewCanvas, Save, Load, Insert, NewSlide, OpenRecent, Fullscreen,
                         AlwaysCode, PasteApiKey, AskClaude, Record, LoopValues,
-                        FunctionValues, Vr, MatchCamera };
+                        FunctionValues, Vr, MatchCamera, Camera, Microphone };
 
 // The Escape menu. Drawn in screen space at a fixed pixel size, so it does not
 // take part in the canvas zoom.

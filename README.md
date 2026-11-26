@@ -97,10 +97,11 @@ else is code, read.
 **Record**, in the Escape menu, records the session into a new folder under
 `Videos\sketchbook` (a red light top right says so, once the camera has started;
 the same button stops it),
-with your camera and microphone beside it. They are the first ffmpeg finds;
-`sketchbook.exe --list-devices` says which, and a line `camera <name>` or
-`microphone <name>` in `%APPDATA%\sketchbook\settings.txt` picks another (`none`
-for neither).
+with your camera and microphone beside it. The menu's **Camera** and
+**Microphone** rows say which; pressing one goes on to the next there is, and
+round through none. Unchosen, they are the first ffmpeg finds (a laptop's own
+webcam, often). The choice is the line `camera <name>` or `microphone <name>`
+in `%APPDATA%\sketchbook\settings.txt`.
 **VR**, in the Escape menu (or `--vr`), shows the canvas in a headset as a screen
 in the room, over passthrough; the window goes on showing it too. A Quest needs
 Meta Quest Link, with *Developer Runtime Features* and *Passthrough over Meta
@@ -111,10 +112,12 @@ on, keyed on magenta (the space behind the screen is painted that colour).
 | --- | --- |
 | Point your right index finger | The laser; where it meets the screen is the pointer |
 | Pinch (right thumb to index finger) | Click; hold to drag |
-| Point either controller; its trigger / its side button | The laser; left click / right click. The last one pressed holds the pointer |
-| Both side buttons, then move the controllers | Pan; pull the dots apart to zoom in |
-| `F2` | Put the screen in front of you again |
-| `F3`, with your right index fingertip on the phone filming you | That is where the camera is: a smiley stands there, and the screen has a hole where it is behind it |
+| Point the right controller; its trigger / its side button | The laser, its arrow on the board; left click / right click |
+| The left controller's tip on the board; its trigger / side button | Points there; left click / right click. Either tip within a few cm of the board points straight in; touching it makes a ripple, not a click |
+| Both side buttons, then move the laser | Zoom about the middle of the screen: away from the middle zooms in, toward it zooms out. Begun over a number line, plot or volume, that window's own zoom, about its middle |
+| Hand or controller tip inside a volume's cube, then pinch / trigger and turn | Turn the volume (`sketches/volume.sketch`) |
+| `Ctrl+Shift+2`, or the headset's own recentring | Put the screen in front of you again |
+| `Ctrl+Shift+3`, with your right index fingertip (or controller tip) on the phone filming you | That is where the camera is: a smiley stands there, and the screen has a hole where it is behind it |
 | **Escape menu** > Match the camera to the room | The phone's picture, live: pinch where it can see your hand, hold still, then point at your fingertip in the frozen picture and pinch on it. Ten or more, near the phone and far from it; the yellow dots should then sit on your hand. `Enter` keeps it, `Backspace` takes the last back, `Escape` leaves |
 
 A recording made in VR with the camera matched is edited as mixed reality: the

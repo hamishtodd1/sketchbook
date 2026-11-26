@@ -4,6 +4,8 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <future>
+#include <mutex>
 #include <sstream>
 
 #include "settings.h"
@@ -15,9 +17,9 @@ namespace {
 constexpr const char* kCameraFile = "camera.mkv";
 constexpr const char* kCameraLog = "camera.log";
 
-// `[dshow @ ...] "Name" (video)` -- the first of each kind.
-Devices ParseList(const std::string& listing) {
-  Devices found;
+// `[dshow @ ...] "Name" (video)`, each kind in the order listed.
+void ParseAll(const std::string& listing, std::vector<std::string>* cameras,
+              std::vector<std::string>* microphones) {
   std::istringstream lines(listing);
   std::string        line;
   while (std::getline(lines, line)) {
@@ -25,16 +27,65 @@ Devices ParseList(const std::string& listing) {
     const std::size_t close = open == std::string::npos ? open : line.find('"', open + 1);
     if (close == std::string::npos || line.find("Alternative name") != std::string::npos) continue;
     const std::string name = line.substr(open + 1, close - open - 1);
-    if (line.find("(video)", close) != std::string::npos && found.camera.empty()) {
-      found.camera = name;
-    } else if (line.find("(audio)", close) != std::string::npos && found.microphone.empty()) {
-      found.microphone = name;
-    }
+    if (line.find("(video)", close) != std::string::npos) cameras->push_back(name);
+    else if (line.find("(audio)", close) != std::string::npos) microphones->push_back(name);
   }
-  return found;
 }
 
+std::string ListDevices() {
+  const std::string& ffmpeg = video::ToolPath();
+  if (ffmpeg.empty()) return {};
+  // The listing comes on stderr, and ends in an error about the dummy input.
+  return proc::Capture("cmd /c \"" + proc::Quote(ffmpeg) +
+                       " -hide_banner -list_devices true -f dshow -i dummy 2>&1\"");
+}
+
+// The background listing: the one being made, and the last one made.
+std::mutex               listMutex;
+std::future<void>        listing;
+bool                     haveList = false;
+std::vector<std::string> listedCameras, listedMicrophones;
+
 }  // namespace
+
+void Relist() {
+  std::lock_guard<std::mutex> lock(listMutex);
+  if (listing.valid() && listing.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+    return;   // already asking
+  }
+  listing = std::async(std::launch::async, [] {
+    std::vector<std::string> cameras, microphones;
+    ParseAll(ListDevices(), &cameras, &microphones);
+    std::lock_guard<std::mutex> done(listMutex);
+    listedCameras = std::move(cameras);
+    listedMicrophones = std::move(microphones);
+    haveList = true;
+  });
+}
+
+bool Listed(std::vector<std::string>* cameras, std::vector<std::string>* microphones) {
+  std::lock_guard<std::mutex> lock(listMutex);
+  if (!haveList) return false;
+  *cameras = listedCameras;
+  *microphones = listedMicrophones;
+  return true;
+}
+
+std::string Chosen(const std::string& kind, const std::vector<std::string>& listed) {
+  const std::string chosen = settings::Value(kind);
+  if (chosen == "none") return {};
+  if (!chosen.empty()) return chosen;
+  return listed.empty() ? std::string() : listed.front();
+}
+
+std::string Next(const std::string& kind, const std::vector<std::string>& listed) {
+  const std::string now = Chosen(kind, listed);
+  if (now.empty()) return listed.empty() ? std::string() : listed.front();
+  for (std::size_t i = 0; i + 1 < listed.size(); ++i) {
+    if (listed[i] == now) return listed[i + 1];
+  }
+  return {};   // after the last, or one that has gone: none
+}
 
 double WallClock() {
   using namespace std::chrono;
@@ -42,13 +93,11 @@ double WallClock() {
 }
 
 Devices Find() {
-  Devices devices;
-  const std::string& ffmpeg = video::ToolPath();
-  if (!ffmpeg.empty()) {
-    // The listing comes on stderr, and ends in an error about the dummy input.
-    devices = ParseList(proc::Capture("cmd /c \"" + proc::Quote(ffmpeg) +
-                                      " -hide_banner -list_devices true -f dshow -i dummy 2>&1\""));
-  }
+  Devices                  devices;
+  std::vector<std::string> cameras, microphones;
+  ParseAll(ListDevices(), &cameras, &microphones);
+  if (!cameras.empty()) devices.camera = cameras.front();
+  if (!microphones.empty()) devices.microphone = microphones.front();
   const std::string camera = settings::Value("camera");
   const std::string microphone = settings::Value("microphone");
   if (!camera.empty()) devices.camera = camera == "none" ? std::string() : camera;

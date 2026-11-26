@@ -1207,7 +1207,7 @@ and render at a size nobody was looking at.
 
 ### VR
 
-*Decided and built; not yet tried on a headset.*
+*Built, and partly tried on a Quest 2 through Virtual Desktop; what is left to try is in `TESTING.md`.*
 For filming a session in mixed reality: Hamish in a headset, a phone filming
 him, and the canvas added to the phone's picture afterwards.
 
@@ -1215,28 +1215,63 @@ him, and the canvas added to the phone's picture afterwards.
   window goes on showing the canvas as it always has; the headset shows the same
   frame as **a screen standing in the room, over passthrough**.
 - **The screen stays where it is put**: in front of the face half a second
-  after VR starts (the first moments' head can be anywhere), level, and F2
-  puts it there again. It does not follow the head.
+  after VR starts (the first moments' head can be anywhere), level, and
+  Ctrl+Shift+2 puts it there again -- straight ahead of the way the head faces
+  as the keys are pressed -- as does the headset's own recentring (holding its
+  system button). It does not follow the head. **Within reach, as a laptop's
+  is**: upright, a little beyond where the fingers rest typing, its top edge
+  just above the eyes and its bottom edge level with the fingers; as wide as the
+  window's shape makes that.
 - **A laser from the right index finger is the pointer**, always: where it meets
   the screen is where the pointer is. **A pinch on that hand is the button** --
   pressed only on the screen, so a pinch begun off it and swung on does not
   click, and a drag that leaves the screen holds until the pinch lets go. The
   left hand is not read.
-- **Both controllers point**, for when hands are fiddly: each has a laser, its
-  trigger the pinch, **its side button the right button**. There is one pointer,
-  and whichever controller last had a button pressed holds it; the other's
-  laser is fainter. **Both side buttons at once are a pinch-to-zoom**: the point
-  between the two dots pans as a right-drag does, and pulling them apart zooms
-  in, as the wheel does -- so over a number line it is that line's scroll and
-  scale. The right controller's tip touching the phone is a fingertip touching
-  it.
-- **The keyboard is the keyboard.** A hand down at the keys points at nothing,
+- **The controllers, for when hands are fiddly: one laser, and a hand on the
+  board.** The right controller has the laser, its trigger the pinch, **its side
+  button the right button**. The left has no laser: it points only where it is
+  *on* the board, at the spot straight in from it, and its buttons do the same
+  there. (Left-handedness is not catered for: there is one user.) Either, near
+  the board, points at the spot straight in from it rather than along its ray:
+  all the way from 3 cm out (or sunk into it), not at all from 8 cm, part way
+  between, so the pointer slides rather than jumps as the hand comes in.
+  **Touching the board is not a click** -- the trigger is -- but where a touch
+  lands, a little transparent blue ripple spreads and fades. There is one
+  pointer, and whichever hand last had a button pressed holds it. **Where each
+  points is a mouse's arrow drawn on the board**, the other's fainter, and the
+  mouse's own when neither points: the headset's copy of the screen has none of
+  the system's. Each controller is drawn as a short dark grip behind where it
+  points from: passthrough shows the real one only where nothing virtual is, so
+  in front of the board it would vanish. **Both side buttons at once are a
+  zoom**, wherever the left hand is: the middle of the screen stays where it
+  is, and the point under the right's laser is held at its distance from the
+  middle -- carried outward, the canvas grows; inward, it shrinks. If the laser
+  starts over a window with a scale of its own -- a number line, a plot, a
+  volume -- it is that window's zoom instead, about the window's middle (a
+  number line's, at the laser's height): what the wheel would do there. Nothing
+  is pressed meanwhile. The right controller's tip touching the phone is a
+  fingertip touching it.
+- **A volume stands in the room**, in front of its window: a cube as wide as
+  the window, its back just off the screen, the function's cloud inside it seen
+  from each eye -- a place you look into, so it is looked into from where you
+  are. Its window on the headset's screen is left blank, so the cube stands in
+  front of nothing rather than in front of a picture of itself. **Put a hand (or
+  a controller's tip) inside it and press, and it is held**: it stays where it
+  stands and turns as the hand turns -- smoothed a little, since a turn
+  magnifies a tremble -- for as long as the press lasts. That is not a click.
+  Carried by its window's rim, it goes on standing in front of the window. Its turn is the window's turn: the window shows it as it would
+  look from straight in front of the screen.
+- **The keyboard is the keyboard**, and VR's own keys are Ctrl+Shift and a
+  number, which a hand finds on the laptop without looking; the function keys
+  on this one it does not. (Not Ctrl+Alt: that is AltGr, which types.) A hand down at the keys -- pointing below
+  the screen's bottom edge, unless it is dragging something there -- points at nothing,
   and the mouse is the mouse again until it comes back up.
 - From the Escape menu's **VR** button, or `--vr`.
 - **A smiley stands where the camera is**, for talking to: turned to the head,
   its mouth going to an "o" now and then and its eyebrows going up, at random,
   so talking to it looks like talking to somebody. For now the camera is put
-  there by touching the phone with the right index fingertip and pressing F3;
+  there by touching the phone with the right index fingertip (or the right
+  controller's tip) and pressing Ctrl+Shift+3;
   it is kept between sessions where the headset's room is the same room (its
   stage).
 - **The screen has a hole where the camera is behind it**, just big enough to

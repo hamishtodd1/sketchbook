@@ -102,6 +102,16 @@ class App {
   // headset.
   void VrBeginFrame();
   void VrEndFrame();
+  void RememberVrCamera();
+  // **The volumes as solids** (xr.h, solid.h): where each stands, in the
+  // window's pixels, in the order `DrawSolids` takes them; and each drawn by
+  // its box into an image `width` by `height`, which is bound, along the rays
+  // it is given. While they stand, their windows are left empty, so a picture
+  // of the canvas does not show them twice -- the mixed-reality video's.
+  void Solids(std::vector<xr::Solid>* out);
+  void DrawSolids(int width, int height, const std::vector<xr::SolidView>& views);
+  void SetSolidsStanding(bool standing);
+  void DrawVrCursors();
   // **Matching the camera filming you to the room** (camera_match.h), from the
   // Escape menu while in VR: a screen of its own until it is kept or left. What
   // is kept moves the smiley to the camera and goes into every recording made
@@ -513,8 +523,13 @@ class App {
   bool                                    vrPinchWasted_ = false;   // begun off the screen
   bool                                    vrPinched_ = false;       // the pinch, wherever it points
   bool                                    vrSideWasted_ = false;    // a side button begun off the screen
-  bool                                    vrPair_ = false;          // both side buttons: a pinch-to-zoom
-  float                                   vrSpread_ = 0.0f;         // ...the dots' distance last frame
+  bool                                    vrZooming_ = false;       // both side buttons: a zoom
+  bool                                    vrZoomWindow_ = false;    // ...a window's own, not the canvas's
+  Vector2                                 vrZoomAbout_{};           // ...the middle it is about, on screen
+  float                                   vrZoomFrom_ = 1.0f;       // ...the canvas's zoom when it began
+  float                                   vrZoomReach_ = 1.0f;      // ...the laser's distance from the middle then
+  float                                   vrZoomLast_ = 1.0f;       // ...and last frame
+  xr::Pointer                             vrPointer_;               // this frame's, for its cursors
   std::unique_ptr<CameraMatch>            match_;
   // The kept match: the picture's aspect, then calibrate::Write's numbers.
   std::string                             cameraMatch_;

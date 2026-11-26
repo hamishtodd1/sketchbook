@@ -194,6 +194,31 @@ inline void DrawGrabCursor(Vector2 at) {
   DrawLineEx({at.x - 6.0f, at.y + 5.0f}, {at.x + 4.0f, at.y + 3.0f}, 1.5f, kCursorEdge);
 }
 
+// **An arrow**, as the system's is, for where there is no system cursor to see:
+// on the headset's copy of the screen. Its tip is `at`; `strength` fades it, for
+// a hand that is pointing but not holding the pointer.
+inline void DrawArrowCursor(Vector2 at, float strength = 1.0f) {
+  const Vector2 p[7] = {{0.0f, 0.0f},  {0.0f, 17.0f}, {4.2f, 13.2f}, {7.0f, 19.5f},
+                        {9.6f, 18.4f}, {6.9f, 12.2f}, {12.2f, 12.2f}};
+  Vector2 q[7];
+  for (int i = 0; i < 7; ++i) q[i] = {at.x + p[i].x, at.y + p[i].y};
+  const auto fade = [strength](Color c) {
+    c.a = static_cast<unsigned char>(static_cast<float>(c.a) * strength);
+    return c;
+  };
+  // raylib draws a triangle only one way round, so each is put that way.
+  const auto triangle = [&](Vector2 a, Vector2 b, Vector2 c) {
+    if ((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x) > 0.0f) std::swap(b, c);
+    DrawTriangle(a, b, c, fade(kCursorFill));
+  };
+  triangle(q[0], q[1], q[2]);
+  triangle(q[0], q[2], q[5]);
+  triangle(q[0], q[5], q[6]);
+  triangle(q[2], q[3], q[4]);
+  triangle(q[2], q[4], q[5]);
+  for (int i = 0; i < 7; ++i) DrawLineEx(q[i], q[(i + 1) % 7], 1.6f, fade(kCursorEdge));
+}
+
 // ------------------------------------------------------------------ canvas
 inline constexpr Color kCanvasBg   = { 232, 232, 232, 255 };  // pure light gray
 inline constexpr Color kGridDot    = { 148, 148, 148, 255 };

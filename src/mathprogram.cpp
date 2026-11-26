@@ -551,7 +551,13 @@ std::string ShaderPrologue(const std::vector<Variable>& variables,
       "uniform int sbIndex;\n"      // which function
       "uniform int sbShape;\n"      // 0 a field on an axis, 1 a curve on a plot
       "uniform float sbThick;\n"    // half a curve's width, in value units
-      "uniform vec3 sbOrbit;\n"     // where the eye is: yaw, pitch, how far off
+      "uniform vec3 sbOrbit;\n"     // a surface's eye: yaw, pitch, how far off
+      // A volume's camera, handed over whole: the eye, and the rays through the
+      // film's right edge, top edge and middle (vizglsl.cpp, sbVolumeCamera).
+      "uniform vec3 sbCamAt;\n"
+      "uniform vec3 sbCamRight;\n"
+      "uniform vec3 sbCamUp;\n"
+      "uniform vec3 sbCamAhead;\n"
       "uniform float sbLift;\n"     // how far a surface is allowed to rise
       "uniform float sbPixel;\n"    // one pixel, in value units, when a grab is asked
       "uniform vec2 sbAt;\n"        // where the pointer is, when a grab is asked

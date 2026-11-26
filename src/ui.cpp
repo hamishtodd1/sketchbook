@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "capture.h"
 #include "recent.h"
 #include "text.h"
 #include "theme.h"
@@ -36,6 +37,8 @@ struct MenuLayout {
   Rectangle slide;
   Rectangle ask;
   Rectangle record;
+  Rectangle camera;
+  Rectangle microphone;
   Rectangle alwaysCode;
   Rectangle functionValues;
   Rectangle loopHeader;
@@ -47,7 +50,10 @@ struct MenuLayout {
 };
 
 // The panel is as tall as what is in it, since what is in it changes: the slide
-// shapes fold away and the recent list is however long it is.
+// shapes fold away and the recent list is however long it is. **Two columns**,
+// since one grew taller than a window: on the left the canvas -- its shape, the
+// recent ones, files and slides; on the right everything else. One, the left
+// over the right, where the window is too narrow for two.
 MenuLayout Compute(bool aspectOpen, bool loopOpen, int recentCount, bool vr) {
   MenuLayout m;
   m.aspectOpen = aspectOpen;
@@ -55,11 +61,14 @@ MenuLayout Compute(bool aspectOpen, bool loopOpen, int recentCount, bool vr) {
 
   const float inset = 24.0f;
   const float inner = kPanelWidth - inset * 2.0f;
+  const float between = 32.0f;
+  const bool  two = static_cast<float>(ScreenWidth()) >= inset * 2.0f + inner * 2.0f + between + 32.0f;
 
   // Laid out relative to the panel's top, so the height can be totalled before
   // anywhere on screen has been decided. No title: everybody who has pressed
   // Escape knows which menu this is.
   float y = inset;
+  float inset2 = inset;   // the right column's left edge, once it starts
   m.aspectHeader = {inset, y, inner, kRowHeight};
   y += kRowHeight;
   if (aspectOpen) {
@@ -99,21 +108,37 @@ MenuLayout Compute(bool aspectOpen, bool loopOpen, int recentCount, bool vr) {
   y += kButtonHeight + 8.0f;
   // Slides come from here, and only from here.
   m.slide = {inset, y, inner, kButtonHeight};
-  y += kButtonHeight + 8.0f;
+  y += kButtonHeight;
+
+  // --- the right column ------------------------------------------------------
+  float leftBottom = y;
+  if (two) {
+    inset2 = inset + inner + between;
+    y = inset;
+  } else {
+    y += 8.0f;
+  }
+  const float x = inset2;
   // A conversation with Claude, in the middle of the view; and recording the
   // session, for a video made from it later (`--edit`).
-  m.ask = {inset, y, buttonWidth, kButtonHeight};
-  m.record = {inset + buttonWidth + 8.0f, y, buttonWidth, kButtonHeight};
+  m.ask = {x, y, buttonWidth, kButtonHeight};
+  m.record = {x + buttonWidth + 8.0f, y, buttonWidth, kButtonHeight};
   y += kButtonHeight + 8.0f;
+  // What a recording records with, and what matching the camera watches: each
+  // says which, and a press goes on to the next.
+  m.camera = {x, y, inner, kRowHeight};
+  y += kRowHeight;
+  m.microphone = {x, y, inner, kRowHeight};
+  y += kRowHeight + 8.0f;
   // How boxes read. A tickbox rather than a button, since it is a state that
   // stays put while the menu is up, and the tick is what says which it is in.
-  m.alwaysCode = {inset, y, inner, kRowHeight};
+  m.alwaysCode = {x, y, inner, kRowHeight};
   y += kRowHeight + 8.0f;
-  m.functionValues = {inset, y, inner, kRowHeight};
+  m.functionValues = {x, y, inner, kRowHeight};
   y += kRowHeight + 8.0f;
   // How many of a loop's passes a value shows: chosen now and then, so folded
   // away like the slide shapes, with the choice written on the header.
-  m.loopHeader = {inset, y, inner, kRowHeight};
+  m.loopHeader = {x, y, inner, kRowHeight};
   y += kRowHeight;
   if (loopOpen) {
     y += 10.0f;
@@ -121,30 +146,32 @@ MenuLayout Compute(bool aspectOpen, bool loopOpen, int recentCount, bool vr) {
     const float     width =
         (inner - kLoopGap * static_cast<float>(kLoopValueCount - 1)) / kLoopValueCount;
     for (int i = 0; i < kLoopValueCount; ++i) {
-      m.loop[i] = {inset + static_cast<float>(i) * (width + kLoopGap), y, width, kRowHeight};
+      m.loop[i] = {x + static_cast<float>(i) * (width + kLoopGap), y, width, kRowHeight};
     }
     y += kRowHeight;
   }
   y += 8.0f;
   // The Claude API key, pasted rather than typed: it is copied from the
   // Console, and a key never has to be shown on screen to be given.
-  m.apiKey = {inset, y, inner, kButtonHeight};
+  m.apiKey = {x, y, inner, kButtonHeight};
   y += kButtonHeight + 8.0f;
   // The whole screen, title bar and all, and the headset: things done to where
   // the canvas is shown rather than to the canvas, so they come last.
-  m.fullscreen = {inset, y, buttonWidth, kButtonHeight};
-  m.vr = {inset + buttonWidth + 8.0f, y, buttonWidth, kButtonHeight};
+  m.fullscreen = {x, y, buttonWidth, kButtonHeight};
+  m.vr = {x + buttonWidth + 8.0f, y, buttonWidth, kButtonHeight};
   // And while in VR, matching the camera filming you to the room.
   if (vr) {
     y += kButtonHeight + 8.0f;
-    m.match = {inset, y, inner, kButtonHeight};
+    m.match = {x, y, inner, kButtonHeight};
   }
   y += kButtonHeight;
+  y = std::max(y, leftBottom);
   y += inset;   // the panel's own bottom margin, the same as its top
+  const float panelWidth = two ? inset * 2.0f + inner * 2.0f + between : kPanelWidth;
 
   const float w = static_cast<float>(ScreenWidth());
   const float h = static_cast<float>(ScreenHeight());
-  m.panel = {std::round((w - kPanelWidth) * 0.5f), std::round((h - y) * 0.5f), kPanelWidth, y};
+  m.panel = {std::round((w - panelWidth) * 0.5f), std::round((h - y) * 0.5f), panelWidth, y};
 
   // Everything above was relative; move it onto the panel in one pass, so there
   // is one place the offset is applied and nothing can be missed.
@@ -163,6 +190,8 @@ MenuLayout Compute(bool aspectOpen, bool loopOpen, int recentCount, bool vr) {
   place(&m.slide);
   place(&m.ask);
   place(&m.record);
+  place(&m.camera);
+  place(&m.microphone);
   place(&m.alwaysCode);
   place(&m.functionValues);
   place(&m.loopHeader);
@@ -253,7 +282,11 @@ float TextBaseline(FontStore& fonts, Rectangle rect, float em) {
 
 void OptionsMenu::Toggle() {
   visible_ = !visible_;
-  if (visible_) recent_ = recent::List();
+  if (visible_) {
+    recent_ = recent::List();
+    // Devices come and go -- a phone plugged in -- so they are listed afresh.
+    capture::Relist();
+  }
   chosen_.clear();
 }
 
@@ -298,6 +331,8 @@ MenuAction OptionsMenu::Update(Options* options) {
   if (CheckCollisionPointRec(mouse, m.record)) return MenuAction::Record;
   if (CheckCollisionPointRec(mouse, m.vr)) return MenuAction::Vr;
   if (options->vr && CheckCollisionPointRec(mouse, m.match)) return MenuAction::MatchCamera;
+  if (CheckCollisionPointRec(mouse, m.camera)) return MenuAction::Camera;
+  if (CheckCollisionPointRec(mouse, m.microphone)) return MenuAction::Microphone;
   if (CheckCollisionPointRec(mouse, m.alwaysCode)) return MenuAction::AlwaysCode;
   if (CheckCollisionPointRec(mouse, m.functionValues)) return MenuAction::FunctionValues;
   if (CheckCollisionPointRec(mouse, m.loopHeader)) {
@@ -402,6 +437,29 @@ void OptionsMenu::Draw(FontStore& fonts, const Options& options) const {
   DrawButton(fonts, m.ask, "Ask Claude", CheckCollisionPointRec(mouse, m.ask));
   DrawButton(fonts, m.record, options.recording ? "Stop recording" : "Record",
              CheckCollisionPointRec(mouse, m.record));
+  // --- what recording records with -------------------------------------------
+  std::vector<std::string> cameras, microphones;
+  const bool               listed = capture::Listed(&cameras, &microphones);
+  const auto device = [&](Rectangle row, const char* label, const char* kind,
+                          const std::vector<std::string>& all) {
+    const bool over = CheckCollisionPointRec(mouse, row);
+    if (over) DrawRectangleRounded(row, 0.25f, 8, Fade(kAccent, 0.08f));
+    const float baseline = TextBaseline(fonts, row, kLabelEm);
+    text::Draw(fonts, Face::MainRegular, label, {row.x + 12.0f, baseline}, kLabelEm, kPanelText);
+    const float  room = row.width - 24.0f - text::Measure(fonts, Face::MainRegular, label, kLabelEm) - 16.0f;
+    std::string  chosen = listed ? capture::Chosen(kind, all) : std::string("...");
+    if (chosen.empty()) chosen = "none";
+    // Cut short to fit, and said to be.
+    while (chosen.size() > 4 && text::Measure(fonts, Face::MainRegular, chosen, kHintEm) > room) {
+      chosen = chosen.substr(0, chosen.size() - 4) + "...";
+    }
+    const float width = text::Measure(fonts, Face::MainRegular, chosen, kHintEm);
+    text::Draw(fonts, Face::MainRegular, chosen, {row.x + row.width - width - 12.0f, baseline},
+               kHintEm, kPanelMuted);
+  };
+  device(m.camera, "Camera", "camera", cameras);
+  device(m.microphone, "Microphone", "microphone", microphones);
+
   DrawTickbox(fonts, m.alwaysCode, "Always show code", options.alwaysCode,
               CheckCollisionPointRec(mouse, m.alwaysCode));
   DrawTickbox(fonts, m.functionValues, "Values inside functions without a caret",

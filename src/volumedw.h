@@ -33,6 +33,7 @@
 #include "remembered.h"
 #include "raylib.h"
 #include "surfacedw.h"
+#include "turn.h"
 #include "types/RealFunctionViz.h"
 #include "types/RealViz.h"
 #include "viewport.h"
@@ -46,13 +47,16 @@ struct VolumeView {
   CodeBlock* block = nullptr;
   bool       docked = true;
   Vector2    worldPos{};
-  // The cube on show, and where the eye is: yaw, pitch, and how far off in
-  // units of the cube's half-width.
+  // The cube on show; which way it faces (turn.h), the same turn whether it is
+  // seen in its window or standing in the room in VR; and how far off the
+  // window's eye is, in units of the cube's half-width, straight out of the
+  // page.
   Vector2    centre{0.0f, 0.0f};
   float      span = 2.4f;
+  turn::Q    turn = turn::FromYawPitch(0.7f, 0.5f);
   // Far enough back that the cube fits corner to corner: at this field of
   // view its diagonal subtends the frame at about four and a half half-widths.
-  Vector3    orbit{0.7f, 0.5f, 5.0f};
+  float      distance = 5.0f;
   bool       selected = false;
   Vector2    dragFrom{};
 };
@@ -74,6 +78,25 @@ class VolumePanel : public Flanking, public Resizable {
 
   Rectangle DockedBounds(const CodeBlock* block, const Viewport& viewport,
                          FontStore& fonts) const;
+
+  // **In VR each volume is also a solid**, standing in front of its window.
+  // Where they are on screen and which way they face, for the headset; the
+  // turn a hand has given one; and one drawn by an eye, its rays already in the
+  // function's axes (`DrawRays`).
+  struct Solid {
+    Rectangle window;
+    turn::Q   turn;
+  };
+  void Solids(const Viewport& viewport, FontStore& fonts, std::vector<Solid>* out) const;
+  void SetTurn(std::size_t index, turn::Q turn);
+  // While they stand somewhere else -- in a video of the room -- the windows
+  // are drawn empty.
+  void SetStanding(bool standing) { standing_ = standing; }
+  // `origin` and the rays are in the cube's own coordinates, its corners at
+  // plus and minus one: film (fx, fy) over `rect` looks along
+  // fx * right + fy * up + ahead.
+  void DrawSolid(std::size_t index, Rectangle rect, const float origin[3], const float right[3],
+                 const float up[3], const float ahead[3]) const;
 
   bool Orbiting() const { return orbiting_; }
   bool Dragging() const { return dragging_; }
@@ -132,6 +155,7 @@ class VolumePanel : public Flanking, public Resizable {
 
   bool        orbiting_ = false;
   std::size_t orbitView_ = 0;
+  bool        standing_ = false;
 };
 
 }  // namespace sb

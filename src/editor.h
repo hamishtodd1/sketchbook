@@ -135,7 +135,7 @@ class Editor {
   void CloseMixed();
   void ComposeMixed(App& app, Target& target, bool waitForFace);
   void LookAround(const xr::Body& body, double source, App& app);
-  void DrawMixed(const xr::Body& body, Rectangle video, int frameHeight);
+  void DrawMixed(App& app, const xr::Body& body, Rectangle video, int frameWidth, int frameHeight);
   void NudgeLag(double by);
 
   // The timeline's geometry, and the monitor's.

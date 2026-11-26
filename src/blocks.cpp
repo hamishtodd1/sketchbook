@@ -971,9 +971,14 @@ void CodeBlock::DrawSurfaceInto(Rectangle rect, Vector2 centre, float span,
   DrawFunctionInto(rect, SurfaceFunction(), 3, centre, span, orbit);
 }
 
-void CodeBlock::DrawVolumeInto(Rectangle rect, Vector2 centre, float span,
-                               Vector3 orbit) const {
-  DrawFunctionInto(rect, VolumeFunction(), 4, centre, span, orbit);
+void CodeBlock::DrawVolumeInto(Rectangle rect, Vector2 centre, float span, const float eye[3],
+                               const float right[3], const float up[3],
+                               const float ahead[3]) const {
+  if (camAtLoc_ >= 0) SetShaderValue(shader_, camAtLoc_, eye, SHADER_UNIFORM_VEC3);
+  if (camRightLoc_ >= 0) SetShaderValue(shader_, camRightLoc_, right, SHADER_UNIFORM_VEC3);
+  if (camUpLoc_ >= 0) SetShaderValue(shader_, camUpLoc_, up, SHADER_UNIFORM_VEC3);
+  if (camAheadLoc_ >= 0) SetShaderValue(shader_, camAheadLoc_, ahead, SHADER_UNIFORM_VEC3);
+  DrawFunctionInto(rect, VolumeFunction(), 4, centre, span, {0.0f, 0.0f, 0.0f});
 }
 
 std::vector<Rectangle> CodeBlock::MentionRects(std::size_t rowIndex, const std::string& name,
@@ -3249,6 +3254,10 @@ void CodeBlock::CompileShader() {
     shapeLoc_ = GetShaderLocation(shader_, "sbShape");
     thickLoc_ = GetShaderLocation(shader_, "sbThick");
     orbitLoc_ = GetShaderLocation(shader_, "sbOrbit");
+    camAtLoc_ = GetShaderLocation(shader_, "sbCamAt");
+    camRightLoc_ = GetShaderLocation(shader_, "sbCamRight");
+    camUpLoc_ = GetShaderLocation(shader_, "sbCamUp");
+    camAheadLoc_ = GetShaderLocation(shader_, "sbCamAhead");
     liftLoc_ = GetShaderLocation(shader_, "sbLift");
     atLoc_ = GetShaderLocation(shader_, "sbAt");
     pixelLoc_ = GetShaderLocation(shader_, "sbPixel");

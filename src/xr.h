@@ -11,8 +11,10 @@
 // app hands it the window's size and takes back where the pointer is.
 #pragma once
 
+#include <functional>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace sb::xr {
 
@@ -35,21 +37,54 @@ struct Body {
   float screenSize[2] = {0.0f, 0.0f};   // metres
 };
 
-// Where the laser holding the pointer says it is this frame, in the window's
-// pixels. Both controllers have a laser; whichever had a button pressed last
-// holds the pointer.
+// Where the hand holding the pointer says it is this frame, in the window's
+// pixels: the right's laser, or the left's tip on the board. Whichever had a
+// button pressed last holds the pointer.
 struct Pointer {
-  bool  aimed = false;      // a laser is tracked and meets the screen's plane
+  bool  aimed = false;      // it points at the screen's plane
   bool  onScreen = false;   // ...inside the screen
   float x = 0.0f, y = 0.0f;
   bool  pinched = false;    // its trigger, or thumb on index finger: the left button, held
   bool  side = false;       // its side button: the right button, held
-  bool  switched = false;   // the other laser took the pointer this frame
-  // Both side buttons held and both lasers on the screen's plane: the other
-  // laser's spot, for a pinch-to-zoom between the two.
-  bool  pair = false;
+  bool  switched = false;   // the other hand took the pointer this frame
+  // Where the other hand points, if it does.
+  bool  otherAimed = false;
   float otherX = 0.0f, otherY = 0.0f;
+  // Both side buttons held, wherever the left hand is, with the right's laser
+  // on the screen's plane: a zoom, and the pointer is the right's.
+  bool  zoom = false;
+  // A solid a hand has hold of -- its index in what `SetSolids` was given, or
+  // -1 -- and the turn the hand has given it. Holding one is not a click.
+  int   grabbed = -1;
+  float turn[4] = {0.0f, 0.0f, 0.0f, 1.0f};
 };
+
+// **A volume standing in the room**: a cube in front of its window on the
+// screen, its edge the window's width, its back a hair off the screen.
+struct Solid {
+  float x = 0.0f, y = 0.0f;   // its window's middle, in the window's pixels
+  float side = 0.0f;          // its window's width: the cube's edge. 0 stands nowhere
+  // Which way it faces, in the screen's frame -- x right, y up, z out towards
+  // whoever is in front of it (turn.h's x y z w).
+  float turn[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+};
+
+// One eye's view of one solid, for drawing it: the part of the eye's image it
+// covers, and, in the cube's own coordinates (its corners at plus and minus
+// one), the eye and the rays through that part -- film (fx, fy), each -1 to 1
+// across it, looks along fx * right + fy * up + ahead.
+struct SolidView {
+  int   solid = -1;
+  int   x = 0, y = 0, width = 0, height = 0;   // pixels, from the image's top left
+  float origin[3] = {};
+  float right[3] = {};
+  float up[3] = {};
+  float ahead[3] = {};
+};
+// Draws the solids an eye sees into its image, which is bound: `width` by
+// `height`, cleared, premultiplied.
+using DrawSolids =
+    std::function<void(int width, int height, const std::vector<SolidView>& views)>;
 
 class Session {
  public:
@@ -76,10 +111,16 @@ class Session {
   // draw, and says where the laser points on a window `width` by `height`.
   // False when the headset is not showing anything this frame.
   bool BeginFrame(int width, int height, Pointer* pointer);
+  // The solids standing in front of the screen, before `BeginFrame` (which
+  // finds a hand in one), in the same pixels; and the canvas's colour, which
+  // their windows on the headset's screen are filled with -- the solid stands
+  // in front of its window rather than in front of a picture of itself.
+  void SetSolids(const std::vector<Solid>& solids, const float background[3]);
   // Once a frame, after the window's frame is drawn and before it is swapped:
-  // that frame as the screen, the laser, and both handed to the headset.
-  // `width` and `height` are the framebuffer's.
-  void EndFrame(int width, int height);
+  // that frame as the screen, the solids (`draw` is handed each eye), the
+  // laser, and all handed to the headset. `width` and `height` are the
+  // framebuffer's.
+  void EndFrame(int width, int height, const DrawSolids& draw);
 
   // Puts the screen in front of wherever the head is facing, upright.
   void Recentre();
@@ -95,6 +136,9 @@ class Session {
   // Whether the room is the same from one session to the next (the headset's
   // stage), so a place in it is worth keeping.
   bool RoomLasts() const;
+  // Whether the headset's recentring moved the room since this was last asked,
+  // carrying the camera to a new place in it -- once.
+  bool TakeRoomMoved();
 
   // This frame's head, hand and screen. Nothing but `head == false` until the
   // headset has said.

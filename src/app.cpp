@@ -141,13 +141,32 @@ void App::StopVr() {
   if (inject::Held(inject::Which::Left)) inject::Button(false, inject::Which::Left);
   if (inject::Held(inject::Which::Right)) inject::Button(false, inject::Which::Right);
   vrSideWasted_ = false;
-  vrPair_ = false;
+  vrZooming_ = false;
   vr_->Stop();
   vr_.reset();
   options_.vr = false;
   vrPinchWasted_ = false;
   if (vrPacing_) SetWindowState(FLAG_VSYNC_HINT);
   vrPacing_ = false;
+}
+
+namespace {
+// Every kind of window whose wheel changes its own scale. Only a colour window
+// has no scale, and leaves the wheel to the canvas.
+bool ScalesItself(const std::string& kind) {
+  return kind == "space" || kind == "volume" || kind == "surface" || kind == "picture" ||
+         kind == "plot" || kind == "number line";
+}
+}  // namespace
+
+// Where the camera is, kept for the next session -- where the room is the same
+// room from one to the next.
+void App::RememberVrCamera() {
+  float at[3];
+  if (!vr_ || !vr_->RoomLasts() || !vr_->Camera(at)) return;
+  char text[96];
+  std::snprintf(text, sizeof(text), "%.4f %.4f %.4f", at[0], at[1], at[2]);
+  settings::Remember("vrcamera", text);
 }
 
 void App::VrBeginFrame() {
@@ -163,9 +182,22 @@ void App::VrBeginFrame() {
     vrPacing_ = vr_->Running();
     if (vrPacing_) ClearWindowState(FLAG_VSYNC_HINT); else SetWindowState(FLAG_VSYNC_HINT);
   }
+  // The volumes, standing in front of their windows: where, and which way.
+  std::vector<xr::Solid> solids;
+  Solids(&solids);
+  const float behind[3] = {backdrop_.r / 255.0f, backdrop_.g / 255.0f, backdrop_.b / 255.0f};
+  vr_->SetSolids(solids, behind);
+
   xr::Pointer pointer;
   vr_->BeginFrame(GetScreenWidth(), GetScreenHeight(), &pointer);
+  if (vr_->TakeRoomMoved()) RememberVrCamera();
   vrPinched_ = pointer.pinched;
+  vrPointer_ = pointer;
+  // A hand holding one turns it.
+  if (pointer.grabbed >= 0) {
+    volumes_.SetTurn(static_cast<std::size_t>(pointer.grabbed),
+                     {pointer.turn[0], pointer.turn[1], pointer.turn[2], pointer.turn[3]});
+  }
   const auto letGo = [] {
     if (inject::Held(inject::Which::Left)) inject::Button(false, inject::Which::Left);
     if (inject::Held(inject::Which::Right)) inject::Button(false, inject::Which::Right);
@@ -176,39 +208,55 @@ void App::VrBeginFrame() {
     letGo();
     vrPinchWasted_ = false;
     vrSideWasted_ = false;
-    vrPair_ = false;
+    vrZooming_ = false;
     return;
   }
 
-  // **Both side buttons are two fingers**: the point between the dots is the
-  // pointer, held down on the right button, so moving both pans as a right-drag
-  // does; and how far apart they are is the wheel, so pulling them apart zooms
-  // in about that point, as a pinch on a touchscreen does. Over a number line
-  // that is its scroll and its scale, as it is with the mouse.
-  if (pointer.pair) {
-    const float x = (pointer.x + pointer.otherX) * 0.5f;
-    const float y = (pointer.y + pointer.otherY) * 0.5f;
-    const float spread = std::hypot(pointer.x - pointer.otherX, pointer.y - pointer.otherY);
-    inject::Pointer(x, y);
-    if (!vrPair_) {
-      // The pointer jumps to the middle this frame and is pressed the next, so
-      // the jump is not read as a drag.
+  // **Both side buttons are a zoom about a middle**: what is there stays put,
+  // and the point under the laser is held at its distance from it -- carried
+  // outward, it grows; inward, it shrinks. The middle is the screen's, or,
+  // when the laser starts over a window with a scale of its own, that window's
+  // (on a number line, the line's middle at the laser's height), and then it
+  // is that window's zoom, given it as the wheel at its middle. Nothing is
+  // pressed meanwhile.
+  if (pointer.zoom) {
+    const Vector2 laser{pointer.x, pointer.y};
+    const float w = static_cast<float>(GetScreenWidth()), h = static_cast<float>(GetScreenHeight());
+    // Not from right at the middle, where a hair would be a doubling.
+    const auto reachOf = [&] {
+      return std::max(std::hypot(laser.x - vrZoomAbout_.x, laser.y - vrZoomAbout_.y),
+                      0.05f * std::min(w, h));
+    };
+    if (!vrZooming_) {
       letGo();
-      vrPair_ = true;
-    } else {
-      inject::Button(true, inject::Which::Right);
-      if (vrSpread_ > 1.0f && spread > 1.0f) {
-        inject::Scroll(std::log(spread / vrSpread_) / std::log(1.15f));
+      vrZooming_ = true;
+      vrZoomFrom_ = viewport_.Zoom();
+      Rectangle   under{};
+      std::string kind;
+      vrZoomWindow_ = DwUnder(laser, &under, &kind) && ScalesItself(kind);
+      vrZoomAbout_ = {w * 0.5f, h * 0.5f};
+      if (vrZoomWindow_) {
+        vrZoomAbout_ = viewport_.ToScreen({under.x + under.width * 0.5f, under.y + under.height * 0.5f});
+        if (kind == "number line") vrZoomAbout_.y = laser.y;
       }
+      vrZoomReach_ = reachOf();
+      vrZoomLast_ = vrZoomReach_;
     }
-    vrSpread_ = spread;
+    const float reach = reachOf();
+    if (vrZoomWindow_) {
+      inject::Pointer(vrZoomAbout_.x, vrZoomAbout_.y);
+      inject::Scroll(std::log(reach / vrZoomLast_) / std::log(1.15f));
+    } else {
+      inject::Pointer(laser.x, laser.y);
+      viewport_.Reset(viewport_.Centre(), vrZoomFrom_ * reach / vrZoomReach_);
+    }
+    vrZoomLast_ = reach;
     return;
   }
-  if (vrPair_) {
+  if (vrZooming_) {
     // One let go: the other is still held, but a new press is wanted before it
     // is a right button again.
-    letGo();
-    vrPair_ = false;
+    vrZooming_ = false;
     vrSideWasted_ = true;
   }
 
@@ -284,7 +332,66 @@ void App::VrEndFrame() {
   if (!vr_) return;
   // Everything drawn so far, in the framebuffer, before it is copied.
   rlDrawRenderBatchActive();
-  vr_->EndFrame(GetRenderWidth(), GetRenderHeight());
+  vr_->EndFrame(GetRenderWidth(), GetRenderHeight(),
+                [this](int width, int height, const std::vector<xr::SolidView>& views) {
+                  DrawSolids(width, height, views);
+                });
+}
+
+void App::Solids(std::vector<xr::Solid>* out) {
+  std::vector<VolumePanel::Solid> standing;
+  volumes_.Solids(viewport_, fonts_, &standing);
+  out->clear();
+  for (const VolumePanel::Solid& one : standing) {
+    xr::Solid solid;
+    solid.x = one.window.x + one.window.width * 0.5f;
+    solid.y = one.window.y + one.window.height * 0.5f;
+    solid.side = one.window.width;
+    solid.turn[0] = one.turn.x;
+    solid.turn[1] = one.turn.y;
+    solid.turn[2] = one.turn.z;
+    solid.turn[3] = one.turn.w;
+    out->push_back(solid);
+  }
+}
+
+void App::SetSolidsStanding(bool standing) { volumes_.SetStanding(standing); }
+
+// **The volumes standing in the room**, one eye's worth, into that eye's image
+// (bound by the session): each by its own box's shader, handed the eye as its
+// camera. raylib draws there as it would into a texture of that size, and is
+// put back as it was.
+void App::DrawSolids(int width, int height, const std::vector<xr::SolidView>& views) {
+  rlDrawRenderBatchActive();
+  const Matrix projection = rlGetMatrixProjection();
+  const Matrix modelview = rlGetMatrixModelview();
+  const int    framebufferWidth = rlGetFramebufferWidth();
+  const int    framebufferHeight = rlGetFramebufferHeight();
+  rlViewport(0, 0, width, height);
+  rlSetFramebufferWidth(width);
+  rlSetFramebufferHeight(height);
+  rlMatrixMode(RL_PROJECTION);
+  rlLoadIdentity();
+  rlOrtho(0.0, static_cast<double>(width), static_cast<double>(height), 0.0, 0.0, 1.0);
+  rlMatrixMode(RL_MODELVIEW);
+  rlLoadIdentity();
+  // The image is premultiplied and the cloud is not: its colour is weighted by
+  // its alpha, and its alpha laid over what is there.
+  rlSetBlendFactorsSeparate(RL_SRC_ALPHA, RL_ONE_MINUS_SRC_ALPHA, RL_ONE, RL_ONE_MINUS_SRC_ALPHA,
+                            RL_FUNC_ADD, RL_FUNC_ADD);
+  BeginBlendMode(BLEND_CUSTOM_SEPARATE);
+  for (const xr::SolidView& view : views) {
+    volumes_.DrawSolid(static_cast<std::size_t>(view.solid),
+                       {static_cast<float>(view.x), static_cast<float>(view.y),
+                        static_cast<float>(view.width), static_cast<float>(view.height)},
+                       view.origin, view.right, view.up, view.ahead);
+  }
+  EndBlendMode();
+  rlDrawRenderBatchActive();
+  rlSetMatrixProjection(projection);
+  rlSetMatrixModelview(modelview);
+  rlSetFramebufferWidth(framebufferWidth);
+  rlSetFramebufferHeight(framebufferHeight);
 }
 
 void App::Shutdown() {
@@ -2286,19 +2393,17 @@ void App::Update() {
     if (menu_.Visible()) SetFocus(nullptr);
   }
 
-  // The screen back in front of wherever you are facing.
-  if (vr_ && IsKeyPressed(KEY_F2)) vr_->Recentre();
-  // The camera filming you is where your right index fingertip is: touch the
-  // phone with it and press F3. Kept, where the room is the same from one
-  // session to the next.
-  if (vr_ && IsKeyPressed(KEY_F3) && vr_->PlaceCamera()) {
-    float at[3];
-    if (vr_->RoomLasts() && vr_->Camera(at)) {
-      char text[96];
-      std::snprintf(text, sizeof(text), "%.4f %.4f %.4f", at[0], at[1], at[2]);
-      settings::Remember("vrcamera", text);
-    }
-  }
+  // In VR, Ctrl+Shift and a number: keys a hand can find on the laptop without
+  // looking, which the function keys on this one are not. Not Alt: Ctrl+Alt is
+  // AltGr, which types.
+  const bool vrChord = vr_ && (IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL)) &&
+                       (IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT));
+  // 2: the screen back in front of wherever you are facing.
+  if (vrChord && IsKeyPressed(KEY_TWO)) vr_->Recentre();
+  // 3: the camera filming you is where your right index fingertip (or the right
+  // controller's tip) is: touch the phone with it and press. Kept, where the
+  // room is the same from one session to the next.
+  if (vrChord && IsKeyPressed(KEY_THREE) && vr_->PlaceCamera()) RememberVrCamera();
 
   // A press that the menu acted on belongs to the menu, even when acting on it
   // was what closed the menu. Otherwise choosing a recent canvas would put the
@@ -2306,7 +2411,8 @@ void App::Update() {
   // pointer -- the click would be spent twice, on two different canvases.
   const bool menuOwnsPress = menu_.Visible();
 
-  switch (passive_ ? MenuAction::None : menu_.Update(&options_)) {
+  const MenuAction action = passive_ ? MenuAction::None : menu_.Update(&options_);
+  switch (action) {
     case MenuAction::NewCanvas:
       NewCanvas();
       menu_.Close();
@@ -2375,6 +2481,19 @@ void App::Update() {
     case MenuAction::MatchCamera:
       StartCameraMatch();
       break;
+    case MenuAction::Camera:
+    case MenuAction::Microphone: {
+      // On to the next there is, round through none. Nothing until the list is
+      // back, which is a moment after the menu opens.
+      const char* kind = action == MenuAction::Camera ? "camera" : "microphone";
+      std::vector<std::string> cameras, microphones;
+      if (capture::Listed(&cameras, &microphones)) {
+        const std::string next =
+            capture::Next(kind, action == MenuAction::Camera ? cameras : microphones);
+        settings::Remember(kind, next.empty() ? "none" : next);
+      }
+      break;
+    }
     case MenuAction::AskClaude: {
       SetFocus(nullptr);
       const Vector2 size = ChatPanel::DefaultSize();
@@ -2819,12 +2938,7 @@ void App::Update() {
   {
     Rectangle   under{};
     std::string kind;
-    if (DwUnder(GetMousePosition(), &under, &kind)) {
-      // Every window whose wheel changes its own scale. Only a colour window
-      // has no scale, and leaves the wheel to the canvas.
-      ownWheel = ownWheel || kind == "space" || kind == "volume" || kind == "surface" ||
-                 kind == "picture" || kind == "plot" || kind == "number line";
-    }
+    if (DwUnder(GetMousePosition(), &under, &kind)) ownWheel = ownWheel || ScalesItself(kind);
   }
   viewport_.Update(canvasActive, !consumed, canvasActive && !ownWheel && !Gripping(),
                    !axes_.Scrolling() && !spaces_.Orbiting() && !surfaces_.Orbiting() &&
@@ -2942,6 +3056,23 @@ void App::Draw() {
 
   // Over everything, the menu included: it is the pointer.
   if (cursorHidden_) DrawGrabCursor(GetMousePosition());
+  DrawVrCursors();
+}
+
+// **In VR the pointers are drawn**, since the headset's copy of the screen has
+// none of the system's: an arrow where the pointer is -- the right's laser, the
+// left's tip on the board, or the mouse when neither points -- and a fainter
+// one where the other hand points. Never without a headset.
+void App::DrawVrCursors() {
+  if (!vr_ || !vr_->Running()) return;
+  if (vrPointer_.otherAimed) DrawArrowCursor({vrPointer_.otherX, vrPointer_.otherY}, 0.45f);
+  // A window's zoom holds the pointer at the window's middle; the arrow stays
+  // with the laser.
+  if (vrZooming_) {
+    DrawArrowCursor({vrPointer_.x, vrPointer_.y});
+  } else if (!cursorHidden_) {
+    DrawArrowCursor(GetMousePosition());
+  }
 }
 
 void App::DrawCanvas(bool look) {
@@ -3194,11 +3325,13 @@ void App::WriteCanvas(std::ostream& file, const std::string& path, bool withView
          << view.centre.y << " " << view.span << " " << view.orbit.x << " " << view.orbit.y
          << " " << view.orbit.z << " " << view.size << "\n";
   }
+  // A volume's is a turn (turn.h), four numbers, then how far off the eye is.
   for (const VolumeView& view : volumes_.Views()) {
     file << "volume " << (view.docked ? 1 : 0) << " " << view.worldPos.x << " "
          << view.worldPos.y << " " << indexOf(view.block) << " " << view.centre.x << " "
-         << view.centre.y << " " << view.span << " " << view.orbit.x << " " << view.orbit.y
-         << " " << view.orbit.z << " " << view.size << "\n";
+         << view.centre.y << " " << view.span << " " << view.turn.x << " " << view.turn.y
+         << " " << view.turn.z << " " << view.turn.w << " " << view.distance << " " << view.size
+         << "\n";
   }
 
   // Where you were looking from is part of what you set up, so the orbit is
@@ -3336,6 +3469,7 @@ bool App::ReadCanvas(std::istream& file, const std::string& path, bool restoring
     Vector2 centre{};
     float   span = 4.0f;
     Vector3 orbit{};
+    turn::Q turn;   // a volume's
   };
   struct LoadedSpace {
     int     kind = 0;
@@ -3514,14 +3648,38 @@ bool App::ReadCanvas(std::istream& file, const std::string& path, bool restoring
       if (!(stream >> view.size)) view.size = 1.0f;
       view.docked = (docked != 0);
       shaderViews.push_back(view);
-    } else if (keyword == "surface" || keyword == "volume") {
+    } else if (keyword == "volume") {
+      // Thirteen numbers since a volume has had a turn; ten or eleven before,
+      // when it had a yaw and a pitch -- which recordings still hold, so they
+      // are read, and made the turn they were.
+      std::vector<float> n;
+      for (float value = 0.0f; stream >> value;) n.push_back(value);
+      LoadedTurned view;
+      if (n.size() >= 10) {
+        view.docked = n[0] != 0.0f;
+        view.worldPos = {n[1], n[2]};
+        view.block = static_cast<int>(n[3]);
+        view.centre = {n[4], n[5]};
+        view.span = n[6];
+        if (n.size() >= 12) {
+          view.turn = turn::Normalised({n[7], n[8], n[9], n[10]});
+          view.orbit.z = n[11];
+          if (n.size() >= 13) view.size = n[12];
+        } else {
+          view.turn = turn::FromYawPitch(n[7], n[8]);
+          view.orbit.z = n[9];
+          if (n.size() >= 11) view.size = n[10];
+        }
+        volumeViews.push_back(view);
+      }
+    } else if (keyword == "surface") {
       LoadedTurned view;
       int          docked = 1;
       stream >> docked >> view.worldPos.x >> view.worldPos.y >> view.block >> view.centre.x >>
           view.centre.y >> view.span >> view.orbit.x >> view.orbit.y >> view.orbit.z;
       if (!(stream >> view.size)) view.size = 1.0f;
       view.docked = (docked != 0);
-      (keyword == "surface" ? surfaceViews : volumeViews).push_back(view);
+      surfaceViews.push_back(view);
     } else if (keyword == "space") {
       LoadedSpace window;
       int docked = 1;
@@ -3840,7 +3998,8 @@ bool App::ReadCanvas(std::istream& file, const std::string& path, bool restoring
     view.worldPos = loaded.worldPos;
     view.centre = loaded.centre;
     view.span = loaded.span;
-    view.orbit = loaded.orbit;
+    view.turn = loaded.turn;
+    view.distance = loaded.orbit.z;
     volumeOut.push_back(view);
   }
   volumes_.Adopt(std::move(volumeOut));

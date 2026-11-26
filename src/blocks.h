@@ -471,7 +471,12 @@ class CodeBlock {
   // only a perspective camera has any use for.
   void DrawPictureInto(Rectangle rect, Vector2 centre, float span) const;
   void DrawSurfaceInto(Rectangle rect, Vector2 centre, float span, Vector3 orbit) const;
-  void DrawVolumeInto(Rectangle rect, Vector2 centre, float span, Vector3 orbit) const;
+  // A volume's camera is handed over whole -- the eye, and the rays through
+  // the right edge, the top edge and the middle of `rect` relative to it, in
+  // the function's axes -- so that a headset's eye can be handed over the same
+  // way as the window's.
+  void DrawVolumeInto(Rectangle rect, Vector2 centre, float span, const float eye[3],
+                      const float right[3], const float up[3], const float ahead[3]) const;
 
   // --- the live program ---------------------------------------------------
   void RequestCompile();
@@ -998,6 +1003,8 @@ class CodeBlock {
   int                                   pixelLoc_ = -1;
   int                                   thickLoc_ = -1;
   int                                   orbitLoc_ = -1;
+  int                                   camAtLoc_ = -1, camRightLoc_ = -1, camUpLoc_ = -1,
+                                        camAheadLoc_ = -1;
   int                                   liftLoc_ = -1;
   RenderTexture2D                       probeTarget_{};
   bool                                  haveProbeTarget_ = false;

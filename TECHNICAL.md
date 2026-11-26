@@ -493,6 +493,12 @@ The layout at the zoom is only drawn.
   capture has died, or ten seconds have gone. On this machine the camera took
   2.3 s to open, which a session begun at once spent without a face or sound.
   Stopped while armed, the folder goes. Its folder is `Videos\sketchbook\<canvas> <time>`.
+- **Which camera and microphone**: the `camera`/`microphone` settings (`none`
+  for none), else the first DirectShow lists. The menu's rows show and step
+  through them from `capture::Listed`, which `capture::Relist` fills on a
+  background thread whenever the menu opens -- ffmpeg takes 0.6 s to list them
+  here, too long to wait for on Escape. On this laptop the first camera is
+  `Surface Camera Front` and the first microphone Virtual Desktop's.
 - **A recording is a folder** with `session.txt`: a header, the canvas it began
   from (`App::RecordedCanvas`, an undo step's snapshot, each line after `| `),
   then per frame that changed anything an `f` record -- time, camera, window
@@ -1000,8 +1006,10 @@ editing a viz. After the first run the driver's cache makes a built-in about 2 m
   output type); `sbEye`, `sbFrame`, `sbFilm`, `sbMid`, `sbHalfSpan` for the two
   with a camera; `sbSurfaceCamera` and `sbMarch` (the surface march, calling
   `sbValue_R2ToR_Surface` by name) for a surface; `sbVolumeCamera`, `sbHub`,
-  `sbClip` for a volume. Uniforms: `sbRange`, `sbVertical`, `sbThick`, `sbOrbit`,
-  `sbLift`, `sbPixel`, `sbAt`.
+  `sbClip` for a volume. Uniforms: `sbRange`, `sbVertical`, `sbThick`, `sbOrbit`
+  (a surface's), `sbCamAt`/`sbCamRight`/`sbCamUp`/`sbCamAhead` (a volume's),
+  `sbLift`, `sbPixel`, `sbAt`. Declared twice -- `FunctionUniforms` and the
+  preamble in `mathprogram.cpp` -- and a new one needs both.
 - **A curve's `grab`** is `sbMode` 5: one fragment into the feed target, writing
   `sbGrab_T_D(sbAt)` to `sbFnOut[0]` and read back (`CodeBlock::GrabAt`).
   `PlotPanel::AskCurveAt` asks each shown curve's box at the press and takes the
@@ -1035,8 +1043,18 @@ user's" and the fallback, so nothing flagged the contradiction. Rule: see
   pixel and a half because the march sees its approach a dozen pixels apart; both
   sides are looked for, or half the edge stays stepped.
 - **The volume** is clipped to its cube by the slab test, then 96 steps
-  accumulated front to back. Its cube is drawn in C++ as twelve lines, so the
-  camera is built twice and the two must agree exactly.
+  accumulated front to back. **Its camera is built in C++ and handed over
+  whole** (`VolumePanel`'s `EyeFor`; `CodeBlock::DrawVolumeInto`): the eye, and
+  the rays through the film's right edge, top edge and middle, in the
+  function's axes -- so the twelve edges drawn in C++ land on the cloud, and a
+  headset's eye is handed over the same way. **Its turn is a quaternion**
+  (`turn.h`, raylib-free) carrying the function's axes into the window's frame
+  (x right, y up, z out of the page); the window's eye is on +z, `distance`
+  half-widths off, so its right, up and back are the turn's rows. Right-drag
+  turns it about its own up (dx) and tips it about the page's x (dy) -- what
+  yaw and pitch did. Saved as `volume ... span qx qy qz qw distance size`; the
+  older `... span yaw pitch distance [size]` is still read (recordings hold it)
+  and made the turn it was (`turn::FromYawPitch`).
 - **Both are marched in the box's own fragment shader**, not meshed: no vertex
   buffer, second program or draw path, and the same loop shape either way.
 - **Cameras**: the surface's eye is `(-sin yaw · cos pitch, sin pitch,
@@ -1248,7 +1266,7 @@ shown. The canvas file records each window's points.
 - **Three layers**, back to front: passthrough; a quad layer holding a copy of
   the window's frame (`glBlitFramebuffer` from framebuffer 0, which also resolves
   its multisampling), so the compositor samples the text once at the headset's
-  resolution; and a projection layer per eye holding only the laser and its dot,
+  resolution; and a projection layer per eye holding only the laser,
   premultiplied, transparent elsewhere. The images are `GL_SRGB8_ALPHA8` and
   filled with the window's bytes untouched (`GL_FRAMEBUFFER_SRGB` off), so they
   are shown as the window shows them. The laser's edges are coverage in its
@@ -1274,16 +1292,74 @@ shown. The canvas file records each window's points.
   `khr/simple_controller` (no side); 0.65 in, 0.35 out. A rising trigger or
   side makes that ray `active`, and only it reaches `Pointer`; `switched` says
   it changed, and the app then lets go and presses on the next frame, so the
-  jump is never a drag. **The laser holds still from the first 8% of a pull**
+  jump is never a drag. A ray found from a controller (`Ray::controller`) is
+  drawn with a grip (`DrawGrip`): the beam quad and two dots, opaque dark grey,
+  10 cm back from the aim origin and 3.6 cm thick. **The laser holds still from the first 8% of a pull**
   until the press has been made: pulling jerks the controller off a knob.
-  `pair` (both sides held, both rays on the plane) is handed to the app as the
-  midpoint held on the right button plus `inject::Scroll` by
-  `log(spread / last spread) / log(1.15)` -- the wheel's own step, so it zooms
-  exactly by the spread's ratio wherever the wheel would.
+  `zoom` (both sides held, wherever the left is, the right's ray on the plane)
+  makes the right `active`. The app then presses nothing. `reach` is the
+  laser's pixel distance from the middle (`vrZoomAbout_`), never under 5% of the
+  window's shorter side. On the canvas the zoom is set outright each frame,
+  `Viewport::Reset(Centre(), from · reach / reach then)`, so it is the ratio
+  since the press and does not drift. Begun over a window `ScalesItself` says
+  has its own scale (`DwUnder`, the same list that keeps the wheel from the
+  canvas), the middle is that window's -- a number line's at the laser's
+  height, since a window of several lines has rows -- and the window is given
+  `inject::Scroll(log(reach / last reach) / log(1.15))` with the pointer held
+  there: the wheel's own step, so the steps multiply up to the same ratio. The
+  arrow is drawn at the laser meanwhile, not at the held pointer.
   The screen is placed 45 frames after the head is first tracked:
   Virtual Desktop's first poses put it on the floor. A pinch is the thumb tip within 2 cm of the
-  index tip, let go beyond 3.5 cm. The screen is 1.2 m wide, 1 m ahead and 10 cm
-  below the eyes, turned only about the vertical.
+  index tip, let go beyond 3.5 cm. The screen is 49 cm ahead, its top 2 cm above
+  the eyes and 44 cm tall, as wide as the window's shape makes it (`screenWidth`, set
+  each frame), turned only about the vertical. A ray meeting its plane below the
+  bottom edge is not `aimed` unless pressing -- the hands at the keyboard.
+- **One laser, and a hand on the board**: at the end of `Aim`, the tip's depth out
+  of the board (smoothed origin, along the screen's normal) gives `inward`, 1
+  within 3 cm or behind and 0 from 8 cm; the right ray's pixel is moved that
+  far from where its ray meets the board to where the tip is straight in
+  front of, and the left ray has no beam (`Ray::beam`) and is `aimed` only at
+  1. **Contact** (`Ray::contact`) is the tip within 5 mm of the board or
+  through it, held until 15 mm out -- not a press; its start, on
+  the screen, leaves a `Ripple` (at most 8, gone after 0.45 s), drawn in the
+  board's plane by the laser shader's third shape (`disk` 2, a ring). A press
+  -- a button's or a touch's -- takes the pointer only from a ray that is aimed, and a pointer
+  whose ray stops being aimed goes to the other if that one is -- so taking
+  the left hand off the board gives the pointer back to the right.
+- **Cursors** (`App::DrawVrCursors`, `DrawArrowCursor` in theme.h): drawn into
+  the window's frame while the headset is showing -- so they reach the screen's
+  copy -- at `GetMousePosition()` (the injected pointer, or the mouse's when no
+  hand points) and, fainter, at `Pointer::other` when `otherAimed`. The headset
+  draws no dot.
+- **The head is the VIEW space**: under Virtual Desktop its origin is exactly
+  between the eyes and it faces as they do (logged, to a tenth of a degree and a
+  millimetre). A screen that came out a few degrees to the left was the head
+  turned toward the keys as they were pressed. An
+  `XR_TYPE_EVENT_DATA_REFERENCE_SPACE_CHANGE_PENDING` -- the headset's own
+  recentring -- places the screen again on the next tracked frame. Virtual
+  Desktop's recentring moves the STAGE as well as LOCAL (both events come), so
+  for the room's own type the camera is carried by the inverse of
+  `poseInPreviousSpace` and `TakeRoomMoved` has the app keep it again. A held solid turns
+  with `Ray::facing`, the hand's turn smoothed over 70 ms (`kTurnSmoothing`).
+- **Solids** (`xr::Solid`; `VolumePanel::Solids`): each volume's window, in
+  window pixels, and its turn, handed over before `BeginFrame`. `Stand` puts it
+  in the room -- edge the window's width, centre over the window, out by its
+  half-edge plus 2 cm, facing `screen · turn`. `Look` gives each eye the
+  pixel rectangle its eight corners cover (all of it if one is behind the eye)
+  and the eye and rays across that rectangle in the cube's coordinates (corners
+  at ±1), from the view's fov tangents; `App::DrawSolids` draws them with the
+  box's shader into the eye's image -- raylib's projection set to that image's
+  size and put back, blending colour by alpha and alpha over (the image is
+  premultiplied, the cloud is not) -- before the session draws the twelve edges
+  as beam quads, the smiley and the lasers. Only the rectangle is marched. The
+  window's square on the screen's copy is cleared to the canvas colour.
+  **Holding**: a press whose ray tip (fingertip, or controller aim origin) is
+  within 1.1 half-edges of a solid's centre, in its axes, takes it instead of
+  clicking (`Ray::grab`, not reported as `pinched`, not taking the pointer); the
+  hand's turn since (controller aim pose, or the palm joint) is said in the
+  screen's frame and put before the turn the solid had, and handed back as
+  `Pointer::grabbed`/`turn` for `VolumePanel::SetTurn`. The turn is part of the
+  canvas, so a recording keeps it.
 - **The room is the STAGE space** where the runtime has one (the boundary's
   floor, the same every session), else LOCAL; `RoomLasts` says which, and only
   a lasting room's camera position is kept (`vrcamera x y z` in settings).
@@ -1373,8 +1449,12 @@ handles sit inside the rim's grab band and clear of the transport.
   they started; the file goes once Ctrl+S names it.
 - **Facts about the user, not a canvas**, live in `%APPDATA%/sketchbook`:
   `recent.txt` (written the moment a canvas opens or saves; missing files left
-  out) and `settings.txt` (fullscreen, and the Escape menu's `loopvalues` and
-  `functionvalues`, each written the moment it changes).
+  out) and `settings.txt` (fullscreen, and the Escape menu's `loopvalues`,
+  `functionvalues`, `camera` and `microphone`, each written the
+  moment it changes).
+- **The Escape menu is two columns** (`ui.cpp`, `Compute`): the canvas's things
+  on the left, the rest on the right, the panel as tall as the taller; one
+  column, left over right, where the window is narrower than the two.
 - **Always-code** is a canvas record, `alwayscode 1`, written only when ticked and
   applied in `ReadCanvas` (so a new canvas, a load and an undo step all set it).
   It is a static flag on `CodeBlock` (`SetAlwaysCode`), read by `ReadsAsCode`,
@@ -1550,7 +1630,7 @@ handles sit inside the rim's grab band and clear of the transport.
 | `types/` | a supported type: `Clifford.*`, `Color.*`, `Complex.*`, `RealFunction.*`, `RealViz.*` (number line), `RealFunctionViz.*` (plot), `examples.h` |
 | `spacedw.*` | the space and spacetime windows |
 | `colordw.*` | the colour window: picker, cube, cylinder |
-| `shaderwindow.*`, `surfacedw.*`, `volumedw.*` | pictures, surfaces, volumes |
+| `shaderwindow.*`, `surfacedw.*`, `volumedw.*`, `turn.h` | pictures, surfaces, volumes (and which way a volume faces) |
 | `media.*`, `video.*` | pictures and video as windows; the ffmpeg pipe |
 | `glslops.*` | the operator rewrite and the built-in overloads |
 | `compiler.*` | reading a driver's log |

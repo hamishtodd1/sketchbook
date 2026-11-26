@@ -21,8 +21,14 @@ constexpr float kFurthest = 18.0f;
 // are the same cube.
 constexpr float kWide = 0.422793f;   // tan(0.4)
 
-// The camera the shader builds, built again on this side so that the twelve
-// edges land exactly on the cloud they are the edges of.
+// **The window's camera**, built here and handed to the shader as a ray
+// origin and three ray vectors (`sbVolumeCamera`), so the edges drawn here and
+// the cloud drawn there are the same cube -- and so a headset's eye can be
+// handed over the same way.
+//
+// The eye is straight out of the page, `distance` half-widths from the cube's
+// middle; the turn carries the function's axes into the page's. So in the
+// function's axes the eye's right, up and back are the turn's three rows.
 struct Eye {
   Vector3 at{};
   Vector3 fwd{};
@@ -30,29 +36,18 @@ struct Eye {
   Vector3 up{};
 };
 
-Vector3 Cross(Vector3 a, Vector3 b) {
-  return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
-}
 float Dot(Vector3 a, Vector3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
-Vector3 Unit(Vector3 v) {
-  const float n = std::sqrt(Dot(v, v));
-  return (n > 1e-6f) ? Vector3{v.x / n, v.y / n, v.z / n} : Vector3{0.0f, 0.0f, 1.0f};
-}
 
 Eye EyeFor(const VolumeView& view, float half) {
-  const float yaw = view.orbit.x;
-  const float pitch = view.orbit.y;
-  const Vector3 e = {-std::sin(yaw) * std::cos(pitch), std::sin(pitch),
-                     std::cos(yaw) * std::cos(pitch)};
+  float row[3][3];
+  turn::Rows(view.turn, row);
   Eye eye;
-  eye.fwd = {-e.x, -e.y, -e.z};
-  const Vector3 wup =
-      (std::fabs(eye.fwd.y) > 0.999f) ? Vector3{0.0f, 0.0f, 1.0f} : Vector3{0.0f, 1.0f, 0.0f};
-  eye.rt = Unit(Cross(eye.fwd, wup));
-  eye.up = Cross(eye.rt, eye.fwd);
-  const Vector3 hub = {view.centre.x, view.centre.y, 0.0f};
-  const float   away = view.orbit.z * half;
-  eye.at = {hub.x + e.x * away, hub.y + e.y * away, hub.z + e.z * away};
+  eye.rt = {row[0][0], row[0][1], row[0][2]};
+  eye.up = {row[1][0], row[1][1], row[1][2]};
+  eye.fwd = {-row[2][0], -row[2][1], -row[2][2]};
+  const float away = view.distance * half;
+  eye.at = {view.centre.x - eye.fwd.x * away, view.centre.y - eye.fwd.y * away,
+            -eye.fwd.z * away};
   return eye;
 }
 
@@ -226,12 +221,11 @@ bool VolumePanel::HandleInput(const Viewport& viewport, FontStore& fonts) {
     }
     const Vector2 delta = GetMouseDelta();
     VolumeView&   view = views_[orbitView_];
-    // Dragging right turns the right-hand side towards you, the way a hand
-    // on a globe does. Left and right used to be the other way about.
-    view.orbit.x += delta.x * 0.008f;
-    // All the way round, unlike a surface: there is no underneath to a volume,
-    // only another side of it.
-    view.orbit.y = std::clamp(view.orbit.y + delta.y * 0.008f, -1.5f, 1.5f);
+    // Dragging across turns it round its own up, the way a hand on a globe
+    // does; dragging down tips its top towards you. All the way round, unlike a
+    // surface: there is no underneath to a volume, only another side of it.
+    view.turn = turn::Normalised(turn::Multiply(
+        turn::AboutX(delta.y * 0.008f), turn::Multiply(view.turn, turn::AboutY(delta.x * 0.008f))));
     return true;
   }
 
@@ -266,8 +260,8 @@ bool VolumePanel::HandleInput(const Viewport& viewport, FontStore& fonts) {
       // something: going in takes you *into* the cloud.
       const float wheel = GetMouseWheelMove();
       if (wheel != 0.0f) {
-        views_[i].orbit.z =
-            std::clamp(views_[i].orbit.z * std::pow(0.85f, wheel), kNearest, kFurthest);
+        views_[i].distance =
+            std::clamp(views_[i].distance * std::pow(0.85f, wheel), kNearest, kFurthest);
         return true;
       }
       if (IsMouseButtonPressed(MOUSE_BUTTON_RIGHT)) {
@@ -298,9 +292,16 @@ void VolumePanel::Draw(const Viewport& viewport, FontStore& fonts) const {
     if (view.block == nullptr || view.block->Absorbed()) continue;
     const bool carried = dragging_ && dragMoved_ && i == dragView_;
     if (carried && OverDropTarget(pointer)) continue;
+    if (standing_ && !carried) continue;
 
     const Rectangle rect = RectFor(i, viewport, fonts);
-    view.block->DrawVolumeInto(rect, view.centre, view.span, view.orbit);
+    const float half = std::max(view.span, 1e-4f) * 0.5f;
+    const Eye   eye = EyeFor(view, half);
+    const float at[3] = {eye.at.x, eye.at.y, eye.at.z};
+    const float right[3] = {eye.rt.x * kWide, eye.rt.y * kWide, eye.rt.z * kWide};
+    const float up[3] = {eye.up.x * kWide, eye.up.y * kWide, eye.up.z * kWide};
+    const float ahead[3] = {eye.fwd.x, eye.fwd.y, eye.fwd.z};
+    view.block->DrawVolumeInto(rect, view.centre, view.span, at, right, up, ahead);
     BeginScissorMode(static_cast<int>(rect.x), static_cast<int>(rect.y),
                      static_cast<int>(rect.width), static_cast<int>(rect.height));
     DrawEdges(view, rect, zoom);
@@ -311,6 +312,39 @@ void VolumePanel::Draw(const Viewport& viewport, FontStore& fonts) const {
       windowname::Offer(rect, "Volume");
     }
   }
+}
+
+// ------------------------------------------------------------------------ VR
+void VolumePanel::Solids(const Viewport& viewport, FontStore& fonts,
+                         std::vector<Solid>* out) const {
+  out->clear();
+  for (std::size_t i = 0; i < views_.size(); ++i) {
+    const VolumeView& view = views_[i];
+    Solid solid{{0.0f, 0.0f, 0.0f, 0.0f}, view.turn};
+    // One not drawn at all stands nowhere. One being carried goes on standing,
+    // in front of its window wherever that is being carried to.
+    if (view.block != nullptr && !view.block->Absorbed() && viewport.Zoom() >= 0.02f) {
+      solid.window = RectFor(i, viewport, fonts);
+    }
+    out->push_back(solid);
+  }
+}
+
+void VolumePanel::SetTurn(std::size_t index, turn::Q turn) {
+  if (index < views_.size()) views_[index].turn = turn::Normalised(turn);
+}
+
+void VolumePanel::DrawSolid(std::size_t index, Rectangle rect, const float origin[3],
+                            const float right[3], const float up[3], const float ahead[3]) const {
+  if (index >= views_.size()) return;
+  const VolumeView& view = views_[index];
+  if (view.block == nullptr) return;
+  // The cube's own coordinates to the function's: its middle, and a half-width
+  // to a unit. A ray's direction only matters up to its length.
+  const float half = std::max(view.span, 1e-4f) * 0.5f;
+  const float at[3] = {view.centre.x + origin[0] * half, view.centre.y + origin[1] * half,
+                       origin[2] * half};
+  view.block->DrawVolumeInto(rect, view.centre, view.span, at, right, up, ahead);
 }
 
 // ------------------------------------------------------------------ selection

@@ -15,6 +15,7 @@
 // Win32, so no raylib header: <windows.h> and raylib both declare Rectangle,
 // CloseWindow and ShowCursor (glext_win32.cpp says the same).
 #include "xr.h"
+#include "solid.h"
 
 // OpenXR's own idiom is `XrThing thing{XR_TYPE_THING};`, the rest zero -- which
 // is exactly what this warning is about.
@@ -76,6 +77,24 @@ V3 Rotate(const XrQuaternionf& q, V3 v) {
   return v + t * q.w + Cross(u, t);
 }
 XrQuaternionf Conjugate(const XrQuaternionf& q) { return {-q.x, -q.y, -q.z, q.w}; }
+// `a` after `b`.
+XrQuaternionf Times(const XrQuaternionf& a, const XrQuaternionf& b) {
+  return {a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+          a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+          a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
+          a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z};
+}
+XrQuaternionf Unit(const XrQuaternionf& q) {
+  const float n = std::sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w);
+  if (n < 1e-6f) return {0.0f, 0.0f, 0.0f, 1.0f};
+  return {q.x / n, q.y / n, q.z / n, q.w / n};
+}
+// Part of the way from `a` to `b`, the short way round.
+XrQuaternionf Toward(const XrQuaternionf& a, XrQuaternionf b, float t) {
+  if (a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w < 0.0f) b = {-b.x, -b.y, -b.z, -b.w};
+  return Unit({a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t,
+               a.w + (b.w - a.w) * t});
+}
 
 // Column-major, as GL takes it.
 struct M4 {
@@ -206,12 +225,13 @@ void main() {
 const char* kLaserFragment = R"(#version 330
 in vec2 across;
 uniform vec4 colour;
-uniform float disk;   // 1 for the dot, 0 for the beam
+uniform float disk;   // 0 for the beam, 1 for the dot, 2 for a ripple's ring
 out vec4 fragColor;
 void main() {
   // The beam's edge is across it; the dot's is round. `across.y` runs along
   // the beam, which fades towards its far end.
-  float d = disk > 0.5 ? length(across) : abs(across.x);
+  float r = length(across);
+  float d = disk > 1.5 ? abs(r - 0.85) / 0.15 : disk > 0.5 ? r : abs(across.x);
   float coverage = clamp((1.0 - d) / max(fwidth(d), 1e-4), 0.0, 1.0);
   float fade = disk > 0.5 ? 1.0 : mix(1.0, 0.35, across.y);
   float a = colour.a * coverage * fade;
@@ -298,13 +318,35 @@ void main() {
 }
 )";
 
-// How the laser and the screen are sized, in metres.
-constexpr float kScreenWidth = 1.2f;
-constexpr float kScreenDistance = 1.0f;
-constexpr float kScreenDrop = 0.1f;      // below the eyes, as a monitor sits
+// How thick a solid's edges are, in metres.
+constexpr float kEdgeHalfWidth = 0.0008f;
+
+// **Where the screen stands**, in metres from the eyes: upright, a little
+// beyond where the fingers rest typing on a laptop, its top edge just above the
+// eyes and its bottom edge level with those fingers. Its width follows from the
+// window's shape.
+constexpr float kScreenAhead = 0.49f;
+constexpr float kScreenAbove = 0.02f;
+constexpr float kScreenTall = 0.44f;
+// How the laser is sized, in metres.
 constexpr float kBeamHalfWidth = 0.0012f;
 constexpr float kBeamReach = 2.0f;       // when it meets nothing
-constexpr float kDotRadius = 0.006f;
+// Touching the board: how near is on it, and from how far it starts to be.
+// A controller's stand-in: how long back from the laser's start, and how thick.
+constexpr float kGripLength = 0.10f;
+constexpr float kGripRadius = 0.018f;
+// How quickly a held solid follows the hand's turn: a little slower than the
+// laser, since a turn magnifies a tremble across the whole cube.
+constexpr float kTurnSmoothing = 0.07f;
+constexpr float kTouchNear = 0.03f;
+constexpr float kTouchFar = 0.08f;
+// And touching it, which makes a ripple: from this near (or through it), until
+// this far out again, so a hand that trembles at the surface makes one.
+constexpr float kContactOn = 0.005f;
+constexpr float kContactOff = 0.015f;
+// The ripple where a touch lands: how long it lasts, and how far it spreads.
+constexpr float kRippleSeconds = 0.45f;
+constexpr float kRippleReach = 0.05f;
 // A pinch is the thumb's tip within this of the index finger's, and it lets go
 // beyond the second: two thresholds, so it does not flicker at the boundary.
 constexpr float kPinchOn = 0.020f;
@@ -312,8 +354,8 @@ constexpr float kPinchOff = 0.035f;
 // How quickly the laser follows the finger, in seconds: a finger trembles, and
 // a cursor that trembles with it cannot be put on anything small.
 constexpr float kSmoothing = 0.045f;
-// The smiley: about a phone across.
-constexpr float kSmileyRadius = 0.06f;
+// The smiley: a little narrower than a phone.
+constexpr float kSmileyRadius = 0.036f;
 
 // Something the smiley does now and then -- its mouth going to an "o", its
 // eyebrows going up -- at random, so that talking to it looks like talking to
@@ -371,9 +413,12 @@ struct Session::State {
   XrSwapchain                            screen = XR_NULL_HANDLE;
   std::vector<XrSwapchainImageOpenGLKHR> screenImages;
   int                                    screenW = 0, screenH = 0;
-  XrPosef  screenPose{{0.0f, 0.0f, 0.0f, 1.0f}, {0.0f, 0.0f, -kScreenDistance}};
-  float    screenHeight = kScreenWidth * 0.5625f;
+  XrPosef  screenPose{{0.0f, 0.0f, 0.0f, 1.0f}, {0.0f, 0.0f, -1.0f}};
+  float    screenHeight = kScreenTall;
+  float    screenWidth = screenHeight * 16.0f / 9.0f;   // the window's shape, once known
   bool     placed = false;
+  bool     recentred = false;   // the headset's own recentring, since the last frame
+  bool     roomMoved = false;   // ...which moved the room, and the camera with it
   XrPosef  headPose{{0.0f, 0.0f, 0.0f, 1.0f}, {0.0f, 0.0f, 0.0f}};
   bool     headKnown = false;
 
@@ -453,14 +498,38 @@ struct Session::State {
     V3   origin, direction{0.0f, 0.0f, -1.0f};
     V3   end;
     bool dot = false;
+    bool beam = true;       // drawn as a laser, rather than only as its dot
+    bool contact = false;   // touching the board
+    // Which way the hand faces, smoothed as the laser is, for turning a solid.
+    XrQuaternionf facing{0.0f, 0.0f, 0.0f, 1.0f};
+    bool controller = false;   // a controller rather than a hand, so a grip is drawn
     bool pinched = false;   // the trigger, or the pinch
     bool side = false;      // the side button
+    // A solid taken hold of: its index, how the hand faced and how the solid
+    // faced when it was taken. The hand's turn since is the solid's.
+    int           grab = -1;
+    XrQuaternionf grabFrom{0.0f, 0.0f, 0.0f, 1.0f};
+    XrQuaternionf grabTurn{0.0f, 0.0f, 0.0f, 1.0f};
     // Where it meets the screen's plane, in the window's pixels.
     bool  aimed = false, onScreen = false;
     float x = 0.0f, y = 0.0f;
   };
   Ray rays[2];
   int active = kRight;
+  // Where touches landed lately, and when, for their ripples.
+  struct Ripple {
+    V3     at;
+    double start = 0.0;
+  };
+  std::vector<Ripple> ripples;
+
+  // **The solids**, as the app last said, in the window's pixels as
+  // `BeginFrame` was last given them.
+  std::vector<Solid> solids;
+  float              background[3] = {0.0f, 0.0f, 0.0f};
+  int                windowWidth = 0, windowHeight = 0;
+  // Where one stands in the room (solid.h).
+  using Standing = solid::Standing;
 
   // GL.
   GLuint framebuffer = 0;
@@ -710,7 +779,8 @@ struct Session::State {
 
   // Where a controller points, and whether its trigger and side button are
   // in. False when it is not tracked.
-  bool Controller(int side, V3* from, V3* along, bool* pressed, bool* steadying, bool* sided) {
+  bool Controller(int side, V3* from, V3* along, XrQuaternionf* facing, bool* pressed,
+                  bool* steadying, bool* sided) {
     const Ray& ray = rays[side];
     XrSpaceLocation where{XR_TYPE_SPACE_LOCATION};
     if (ray.aimSpace == XR_NULL_HANDLE ||
@@ -721,6 +791,7 @@ struct Session::State {
     }
     *from = From(where.pose.position);
     *along = Rotate(where.pose.orientation, {0.0f, 0.0f, -1.0f});
+    *facing = where.pose.orientation;
     // Two thresholds, as the pinch has, so they do not chatter; and a pull
     // begun.
     const float trigger = Squeezed(triggerAction, side);
@@ -734,13 +805,14 @@ struct Session::State {
   void Place() {
     // In front of the face, level: facing back along the way the head faces,
     // turned only about the vertical, so a head tilted while re-centring does
-    // not tilt the screen.
+    // not tilt the screen. Its top edge just above the eyes.
     const V3 position = From(headPose.position);
     V3 forward = Rotate(headPose.orientation, {0.0f, 0.0f, -1.0f});
     forward.y = 0.0f;
     if (Length(forward) < 1e-3f) forward = {0.0f, 0.0f, -1.0f};
     forward = Normalised(forward);
-    const V3 centre = position + forward * kScreenDistance + V3{0.0f, -kScreenDrop, 0.0f};
+    const V3 centre =
+        position + forward * kScreenAhead + V3{0.0f, kScreenAbove - kScreenTall * 0.5f, 0.0f};
     // The quad shows its front along +z, which must face the viewer: -forward.
     const float yaw = std::atan2(-forward.x, -forward.z);
     screenPose.position = To(centre);
@@ -761,13 +833,15 @@ struct Session::State {
     const int before = active;
     for (int side = 0; side < 2; ++side) {
       Ray& ray = rays[side];
-      V3   from, along;
-      bool pressed = false, steadying = false, sided = false;
+      V3            from, along;
+      XrQuaternionf facing{0.0f, 0.0f, 0.0f, 1.0f};
+      bool          pressed = false, steadying = false, sided = false;
       const bool wasPinched = ray.pinched;
       const bool wasSided = ray.side;
+      const bool byHand = side == kRight && TrackHand(&from, &along, &facing, &pressed);
       const bool found =
-          (side == kRight && TrackHand(&from, &along, &pressed)) ||
-          (synced && Controller(side, &from, &along, &pressed, &steadying, &sided));
+          byHand || (synced && Controller(side, &from, &along, &facing, &pressed, &steadying, &sided));
+      ray.controller = found && !byHand;
       if (!found) {
         const XrSpace space = ray.aimSpace;
         ray = Ray{};
@@ -783,12 +857,60 @@ struct Session::State {
       }
       if (ray.holding && wasPinched && pressed) ray.holding = false;   // pressed a frame ago: let it move
       ray.wasSteadying = steadying;
+      ray.facing = Toward(ray.facing, facing,
+                          ray.laser ? 1.0f - std::exp(-FramePeriod() / kTurnSmoothing) : 1.0f);
       Aim(side, width, height, from, along, pressed, sided);
-      // A button pressed takes the pointer.
-      if ((pressed && !wasPinched) || (sided && !wasSided)) active = side;
+
+      // **A press with the tip inside a solid takes hold of it**, rather than
+      // clicking: let go, and it is let go of.
+      if (!pressed || ray.grab >= static_cast<int>(solids.size())) ray.grab = -1;
+      if (pressed && !wasPinched && ray.grab < 0) {
+        for (std::size_t k = 0; k < solids.size(); ++k) {
+          const Standing at = Stand(solids[k]);
+          if (!at.stands) continue;
+          const float tip[3] = {from.x, from.y, from.z};
+          float       inside[3];
+          solid::Inside(at, tip, inside);
+          constexpr float kReach = 1.1f;   // a little outside counts: it is hard to tell
+          if (std::abs(inside[0]) > kReach || std::abs(inside[1]) > kReach ||
+              std::abs(inside[2]) > kReach) {
+            continue;
+          }
+          ray.grab = static_cast<int>(k);
+          ray.grabFrom = ray.facing;
+          const float* t = solids[k].turn;
+          ray.grabTurn = {t[0], t[1], t[2], t[3]};
+          break;
+        }
+      }
+      if (ray.grab >= 0 && pointer->grabbed < 0) {
+        // The hand's turn since it took hold, in the room, said in the screen's
+        // frame -- which is the frame the solid's turn is in -- and done after
+        // the turn it had then.
+        const XrQuaternionf screen = screenPose.orientation;
+        const XrQuaternionf inRoom = Times(ray.facing, Conjugate(ray.grabFrom));
+        const XrQuaternionf onScreen = Times(Conjugate(screen), Times(inRoom, screen));
+        const XrQuaternionf now = Unit(Times(onScreen, ray.grabTurn));
+        pointer->grabbed = ray.grab;
+        pointer->turn[0] = now.x;
+        pointer->turn[1] = now.y;
+        pointer->turn[2] = now.z;
+        pointer->turn[3] = now.w;
+      }
+
+      // A button pressed takes the pointer -- but taking hold of a solid is
+      // not pointing, and nor is a press pointing at nothing.
+      if (((ray.pinched && !wasPinched && ray.grab < 0) || (sided && !wasSided)) && ray.aimed) {
+        active = side;
+      }
     }
-    // And one that has gone out of sight leaves it to the other.
-    if (!rays[active].laser && rays[1 - active].laser) active = 1 - active;
+    // And one pointing at nothing leaves it to the other: gone out of sight,
+    // pointed away, or the left hand taken off the board.
+    if (!rays[active].aimed && rays[1 - active].aimed) active = 1 - active;
+    // **Both side buttons are a zoom**, wherever the left hand is, and what it
+    // follows is the right's laser.
+    const bool zoom = rays[kLeft].side && rays[kRight].side && rays[kRight].aimed;
+    if (zoom) active = kRight;
 
     const Ray& held = rays[active];
     const Ray& other = rays[1 - active];
@@ -796,17 +918,18 @@ struct Session::State {
     pointer->onScreen = held.onScreen;
     pointer->x = held.x;
     pointer->y = held.y;
-    pointer->pinched = held.pinched;
+    pointer->pinched = held.pinched && held.grab < 0;
     pointer->side = held.side;
     pointer->switched = active != before;
-    pointer->pair = held.side && other.side && held.aimed && other.aimed;
+    pointer->otherAimed = other.aimed;
+    pointer->zoom = zoom;
     pointer->otherX = other.x;
     pointer->otherY = other.y;
   }
 
   // The right hand: the laser out of the index finger, along it, and the
   // pinch. False when it is not tracked.
-  bool TrackHand(V3* from, V3* along, bool* pressed) {
+  bool TrackHand(V3* from, V3* along, XrQuaternionf* facing, bool* pressed) {
     fingertipKnown = false;
     handKnown = false;
     if (hand == XR_NULL_HANDLE) return false;
@@ -842,9 +965,17 @@ struct Session::State {
     const V3 thumb = From(joints[XR_HAND_JOINT_THUMB_TIP_EXT].pose.position);
     *from = tip;
     *along = Normalised(tip - knuckle);   // from the knuckle through the tip
+    // The palm turns with the hand; the finger also bends.
+    *facing = joints[XR_HAND_JOINT_PALM_EXT].pose.orientation;
     const float gap = Length(thumb - tip);
     *pressed = rays[kRight].pinched ? gap < kPinchOff : gap < kPinchOn;
     return true;
+  }
+
+  // How long a frame is, in seconds.
+  float FramePeriod() const {
+    return frame.predictedDisplayPeriod > 0 ? static_cast<float>(frame.predictedDisplayPeriod) * 1e-9f
+                                            : 1.0f / 72.0f;
   }
 
   // One laser from `from` along `aim`, smoothed, and where it meets the screen.
@@ -857,10 +988,7 @@ struct Session::State {
       fingertipKnown = true;
     }
     const V3 tip = from;
-    const float period = frame.predictedDisplayPeriod > 0
-                             ? static_cast<float>(frame.predictedDisplayPeriod) * 1e-9f
-                             : 1.0f / 72.0f;
-    const float follow = ray.laser ? 1.0f - std::exp(-period / kSmoothing) : 1.0f;
+    const float follow = ray.laser ? 1.0f - std::exp(-FramePeriod() / kSmoothing) : 1.0f;
     if (ray.holding) {
       ray.origin = ray.heldOrigin;
       ray.direction = ray.heldDirection;
@@ -885,9 +1013,11 @@ struct Session::State {
       if (t > 0.0f) {
         const V3 hit = ray.origin + ray.direction * t;
         const V3 local = Rotate(Conjugate(screenPose.orientation), hit - centre);
-        const float u = local.x / kScreenWidth + 0.5f;
+        const float u = local.x / screenWidth + 0.5f;
         const float v = local.y / screenHeight + 0.5f;
-        ray.aimed = true;
+        // Below the bottom edge is where the hands are typing: that points at
+        // nothing, unless it is a drag that has gone there.
+        ray.aimed = v >= 0.0f || ray.pinched;
         ray.onScreen = u >= 0.0f && u <= 1.0f && v >= 0.0f && v <= 1.0f;
         ray.x = u * static_cast<float>(width);
         ray.y = (1.0f - v) * static_cast<float>(height);
@@ -897,12 +1027,193 @@ struct Session::State {
         if (ray.dot) ray.end = hit + normal * 0.002f;
       }
     }
+
+    // **Touching the board**: near it, the spot straight in from the tip, not
+    // along the ray. Part way between, so the pointer slides rather than jumps
+    // as the hand comes in.
+    ray.beam = true;
+    const bool touched = ray.contact;
+    ray.contact = false;
+    const float depth = Dot(ray.origin - centre, normal);   // out from the board
+    const V3    local = Rotate(Conjugate(screenPose.orientation), ray.origin - centre);
+    const float inX = (local.x / screenWidth + 0.5f) * static_cast<float>(width);
+    const float inY = (0.5f - local.y / screenHeight) * static_cast<float>(height);
+    const float inward = std::clamp((kTouchFar - depth) / (kTouchFar - kTouchNear), 0.0f, 1.0f);
+    if (side == kLeft) {
+      // No laser: on the board, or nowhere.
+      ray.beam = false;
+      ray.aimed = inward >= 1.0f;
+      ray.x = inX;
+      ray.y = inY;
+    } else if (inward > 0.0f) {
+      if (!ray.aimed) {
+        ray.x = inX;
+        ray.y = inY;
+      }
+      ray.x += (inX - ray.x) * inward;
+      ray.y += (inY - ray.y) * inward;
+      ray.aimed = true;
+    } else {
+      return;
+    }
+    const float u = ray.x / static_cast<float>(width);
+    const float v = 1.0f - ray.y / static_cast<float>(height);
+    ray.onScreen = u >= 0.0f && u <= 1.0f && v >= 0.0f && v <= 1.0f;
+    if (v < 0.0f && !ray.pinched && !touched) ray.aimed = false;   // at the keyboard
+    ray.dot = ray.aimed && ray.onScreen;
+    ray.end = centre + ScreenRight() * ((u - 0.5f) * screenWidth) +
+              ScreenUp() * ((v - 0.5f) * screenHeight) + normal * 0.002f;
+
+    // **Touching the board** is not a press -- the trigger is -- but it says
+    // where it landed, with a ripple.
+    ray.contact = ray.aimed && (touched ? depth < kContactOff : depth < kContactOn);
+    if (ray.contact && !touched && ray.onScreen) {
+      if (ripples.size() >= 8) ripples.erase(ripples.begin());
+      ripples.push_back({ray.end, static_cast<double>(frame.predictedDisplayTime) * 1e-9});
+    }
+  }
+
+  // One eye's view of the ripples: a blue ring in the board, spreading and
+  // fading.
+  void DrawRipples(const XrView& view, double now) {
+    if (ripples.empty()) return;
+    const M4 viewProjection = Multiply(Projection(view.fov, 0.02f, 50.0f), ViewOf(view.pose));
+    gl.UseProgram(program);
+    gl.UniformMatrix4fv(viewProjectionAt, 1, GL_FALSE, viewProjection.m);
+    gl.BindVertexArray(vertexArray);
+    gl.BindBuffer(GL_ARRAY_BUFFER, buffer);
+    gl.Uniform1f(diskAt, 2.0f);
+    const V3 right = ScreenRight(), up = ScreenUp(), out = ScreenNormal() * 0.001f;
+    for (const Ripple& ripple : ripples) {
+      const float t = static_cast<float>((now - ripple.start) / kRippleSeconds);
+      if (t < 0.0f || t >= 1.0f) continue;
+      const float eased = 1.0f - (1.0f - t) * (1.0f - t);   // quick, then slowing
+      const float radius = kRippleReach * (0.15f + 0.85f * eased);
+      const V3    c = ripple.at + out;
+      const V3    x = right * radius, y = up * radius;
+      const float vertices[] = {
+          (c - x - y).x, (c - x - y).y, (c - x - y).z, -1.0f, -1.0f,
+          (c + x - y).x, (c + x - y).y, (c + x - y).z, 1.0f,  -1.0f,
+          (c + x + y).x, (c + x + y).y, (c + x + y).z, 1.0f,  1.0f,
+          (c - x - y).x, (c - x - y).y, (c - x - y).z, -1.0f, -1.0f,
+          (c + x + y).x, (c + x + y).y, (c + x + y).z, 1.0f,  1.0f,
+          (c - x + y).x, (c - x + y).y, (c - x + y).z, -1.0f, 1.0f,
+      };
+      gl.BufferData(GL_ARRAY_BUFFER, sizeof(vertices), vertices, GL_STREAM_DRAW);
+      gl.Uniform4f(colourAt, 0.35f, 0.65f, 1.0f, 0.6f * (1.0f - t) * (1.0f - t));
+      glDrawArrays(GL_TRIANGLES, 0, 6);
+    }
   }
 
   // The screen's own axes, in the room.
   V3 ScreenRight() const { return Rotate(screenPose.orientation, {1.0f, 0.0f, 0.0f}); }
   V3 ScreenUp() const { return Rotate(screenPose.orientation, {0.0f, 1.0f, 0.0f}); }
   V3 ScreenNormal() const { return Rotate(screenPose.orientation, {0.0f, 0.0f, 1.0f}); }
+
+  // Where a solid stands (solid.h): over its window on the screen.
+  Standing Stand(const Solid& solid) const {
+    if (!placed) return {};
+    Pose screen;
+    screen.position[0] = screenPose.position.x;
+    screen.position[1] = screenPose.position.y;
+    screen.position[2] = screenPose.position.z;
+    screen.orientation[0] = screenPose.orientation.x;
+    screen.orientation[1] = screenPose.orientation.y;
+    screen.orientation[2] = screenPose.orientation.z;
+    screen.orientation[3] = screenPose.orientation.w;
+    return solid::Stand(solid, screen, screenWidth, screenHeight, windowWidth, windowHeight);
+  }
+
+  // What part of an eye's image a solid covers, and the rays through it in the
+  // cube's own coordinates. False if the eye cannot see it.
+  bool Look(const XrView& view, int width, int height, const Standing& at, SolidView* out) const {
+    const float l = std::tan(view.fov.angleLeft), r = std::tan(view.fov.angleRight);
+    const float u = std::tan(view.fov.angleUp), d = std::tan(view.fov.angleDown);
+    const V3 eye = From(view.pose.position);
+    const XrQuaternionf toEye = Conjugate(view.pose.orientation);
+    // The corners, as fractions across and up the image; the whole of it if
+    // one is beside or behind the eye.
+    float u0 = 1.0f, u1 = 0.0f, v0 = 1.0f, v1 = 0.0f;
+    bool  whole = false;
+    for (int c = 0; c < 8 && !whole; ++c) {
+      float corner[3];
+      solid::Corner(at, c, corner);
+      const V3 seen = Rotate(toEye, V3{corner[0], corner[1], corner[2]} - eye);
+      if (seen.z > -0.01f) { whole = true; break; }
+      const float across = (seen.x / -seen.z - l) / (r - l);
+      const float upward = (seen.y / -seen.z - d) / (u - d);
+      u0 = std::min(u0, across);
+      u1 = std::max(u1, across);
+      v0 = std::min(v0, upward);
+      v1 = std::max(v1, upward);
+    }
+    if (whole) { u0 = 0.0f; u1 = 1.0f; v0 = 0.0f; v1 = 1.0f; }
+    u0 = std::clamp(u0, 0.0f, 1.0f);
+    u1 = std::clamp(u1, 0.0f, 1.0f);
+    v0 = std::clamp(v0, 0.0f, 1.0f);
+    v1 = std::clamp(v1, 0.0f, 1.0f);
+    const int x0 = static_cast<int>(std::floor(u0 * static_cast<float>(width)));
+    const int x1 = static_cast<int>(std::ceil(u1 * static_cast<float>(width)));
+    const int b0 = static_cast<int>(std::floor(v0 * static_cast<float>(height)));
+    const int b1 = static_cast<int>(std::ceil(v1 * static_cast<float>(height)));
+    if (x1 <= x0 || b1 <= b0) return false;
+    out->x = x0;
+    out->width = x1 - x0;
+    out->y = height - b1;   // from the top
+    out->height = b1 - b0;
+
+    // Film across those pixels, back to the tangents of the eye's frustum.
+    const float U0 = static_cast<float>(x0) / static_cast<float>(width);
+    const float U1 = static_cast<float>(x1) / static_cast<float>(width);
+    const float V0 = static_cast<float>(b0) / static_cast<float>(height);
+    const float V1 = static_cast<float>(b1) / static_cast<float>(height);
+    const float alongX = (U1 - U0) * 0.5f * (r - l);
+    const float midX = l + (U0 + U1) * 0.5f * (r - l);
+    const float alongY = (V1 - V0) * 0.5f * (u - d);
+    const float midY = d + (V0 + V1) * 0.5f * (u - d);
+    const V3 x = Rotate(view.pose.orientation, {1.0f, 0.0f, 0.0f});
+    const V3 y = Rotate(view.pose.orientation, {0.0f, 1.0f, 0.0f});
+    const V3 z = Rotate(view.pose.orientation, {0.0f, 0.0f, 1.0f});
+    const V3    across = x * alongX, upward = y * alongY, middle = x * midX + y * midY - z;
+    const float from[3] = {eye.x, eye.y, eye.z};
+    const float right[3] = {across.x, across.y, across.z};
+    const float up[3] = {upward.x, upward.y, upward.z};
+    const float ahead[3] = {middle.x, middle.y, middle.z};
+    solid::ToCube(at, from, right, up, ahead, out);
+    return true;
+  }
+
+  // A solid's twelve edges, as the window draws them: thin, dark, half there.
+  void DrawEdges(const XrView& view, const Standing& at) {
+    const M4 viewProjection = Multiply(Projection(view.fov, 0.02f, 50.0f), ViewOf(view.pose));
+    const V3 eye = From(view.pose.position);
+    std::vector<float> vertices;
+    const auto vertex = [&](V3 p, float a) { vertices.insert(vertices.end(), {p.x, p.y, p.z, a, 0.0f}); };
+    const auto corner = [&](int c) {
+      float at3[3];
+      solid::Corner(at, c, at3);
+      return V3{at3[0], at3[1], at3[2]};
+    };
+    for (const auto& edge : solid::kEdges) {
+      const V3 p = corner(edge[0]), q = corner(edge[1]);
+      const V3 side = Normalised(Cross(q - p, eye - (p + q) * 0.5f)) * kEdgeHalfWidth;
+      vertex(p - side, -1.0f);
+      vertex(p + side, 1.0f);
+      vertex(q + side, 1.0f);
+      vertex(p - side, -1.0f);
+      vertex(q + side, 1.0f);
+      vertex(q - side, -1.0f);
+    }
+    gl.UseProgram(program);
+    gl.UniformMatrix4fv(viewProjectionAt, 1, GL_FALSE, viewProjection.m);
+    gl.BindVertexArray(vertexArray);
+    gl.BindBuffer(GL_ARRAY_BUFFER, buffer);
+    gl.BufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(vertices.size() * sizeof(float)),
+                  vertices.data(), GL_STREAM_DRAW);
+    gl.Uniform1f(diskAt, 0.0f);
+    gl.Uniform4f(colourAt, 0.0f, 0.0f, 0.0f, 0.5f);
+    glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(vertices.size() / 5));
+  }
 
   // **A hole in the screen where the camera is behind it**, so it can be seen
   // through it: where the line from the head to the camera crosses the screen,
@@ -921,8 +1232,8 @@ struct Session::State {
     const V3 at = head + (camera - head) * s - From(screenPose.position);
     holeX = Dot(at, ScreenRight());
     holeY = Dot(at, ScreenUp());
-    holeRadius = kSmileyRadius * s + 0.035f * (1.0f - s) + 0.01f;
-    holed = std::fabs(holeX) < kScreenWidth * 0.5f + holeRadius &&
+    holeRadius = kSmileyRadius * s + 0.035f * (1.0f - s) + 0.006f;
+    holed = std::fabs(holeX) < screenWidth * 0.5f + holeRadius &&
             std::fabs(holeY) < screenHeight * 0.5f + holeRadius;
   }
 
@@ -935,9 +1246,9 @@ struct Session::State {
     glClear(GL_COLOR_BUFFER_BIT);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     if (!holed) return;
-    const float x = (holeX / kScreenWidth + 0.5f) * static_cast<float>(width);
+    const float x = (holeX / screenWidth + 0.5f) * static_cast<float>(width);
     const float y = (holeY / screenHeight + 0.5f) * static_cast<float>(height);
-    const float r = holeRadius / kScreenWidth * static_cast<float>(width);
+    const float r = holeRadius / screenWidth * static_cast<float>(width);
     M4 pixels;   // the image's pixels to GL's -1..1
     pixels.m[0] = 2.0f / static_cast<float>(width);
     pixels.m[5] = 2.0f / static_cast<float>(height);
@@ -997,7 +1308,7 @@ struct Session::State {
     three("screenRight", ScreenRight());
     three("screenUp", ScreenUp());
     three("screenNormal", ScreenNormal());
-    gl.Uniform2f(at("screenHalf"), kScreenWidth * 0.5f, screenHeight * 0.5f);
+    gl.Uniform2f(at("screenHalf"), screenWidth * 0.5f, screenHeight * 0.5f);
     gl.Uniform2f(at("hole"), holeX, holeY);
     gl.Uniform1f(at("holeRadius"), holed ? holeRadius : 0.0f);
     gl.BindVertexArray(vertexArray);
@@ -1007,34 +1318,29 @@ struct Session::State {
     glDrawArrays(GL_TRIANGLES, 0, 6);
   }
 
-  // One eye's view of a laser: the beam, then the dot. The one not holding the
-  // pointer is fainter.
-  void DrawLaser(const XrView& view, const Ray& ray, bool faint) {
-    if (!ray.laser) return;
-    const V3& origin = ray.origin;
-    const V3& end = ray.end;
-    const bool dot = ray.dot;
-    const float strength = faint ? 0.4f : 1.0f;
+  // **A controller's stand-in**: a short dark grip back from where its laser
+  // starts. Passthrough shows the real one only where nothing is drawn, so in
+  // front of the board it would vanish, and the laser start from nothing. A
+  // tracked hand gets none.
+  void DrawGrip(const XrView& view, const Ray& ray) {
+    if (!ray.laser || !ray.controller) return;
     const M4 viewProjection = Multiply(Projection(view.fov, 0.02f, 50.0f), ViewOf(view.pose));
     const V3 eye = From(view.pose.position);
+    const V3 front = ray.origin;
+    const V3 back = ray.origin - ray.direction * kGripLength;
+    const V3 side = Normalised(Cross(front - back, eye - (front + back) * 0.5f)) * kGripRadius;
+    const V3 right = Rotate(view.pose.orientation, {1.0f, 0.0f, 0.0f}) * kGripRadius;
+    const V3 up = Rotate(view.pose.orientation, {0.0f, 1.0f, 0.0f}) * kGripRadius;
     std::vector<float> vertices;
-    const auto vertex = [&](V3 p, float a, float b) {
-      vertices.insert(vertices.end(), {p.x, p.y, p.z, a, b});
-    };
-    // The beam turns its face to the eye about its own length.
-    const V3 middle = (origin + end) * 0.5f;
-    const V3 side = Normalised(Cross(end - origin, eye - middle)) * kBeamHalfWidth;
-    vertex(origin - side, -1.0f, 0.0f);
-    vertex(origin + side, 1.0f, 0.0f);
-    vertex(end + side, 1.0f, 1.0f);
-    vertex(origin - side, -1.0f, 0.0f);
-    vertex(end + side, 1.0f, 1.0f);
-    vertex(end - side, -1.0f, 1.0f);
-    // The dot faces the eye outright.
-    const float radius = ray.pinched || ray.side ? kDotRadius * 1.4f : kDotRadius;
-    const V3 right = Rotate(view.pose.orientation, {1.0f, 0.0f, 0.0f}) * radius;
-    const V3 up = Rotate(view.pose.orientation, {0.0f, 1.0f, 0.0f}) * radius;
-    if (dot) {
+    const auto vertex = [&](V3 p, float a, float b) { vertices.insert(vertices.end(), {p.x, p.y, p.z, a, b}); };
+    // The body, then a round end at each end of it.
+    vertex(back - side, -1.0f, 0.0f);
+    vertex(back + side, 1.0f, 0.0f);
+    vertex(front + side, 1.0f, 0.0f);
+    vertex(back - side, -1.0f, 0.0f);
+    vertex(front + side, 1.0f, 0.0f);
+    vertex(front - side, -1.0f, 0.0f);
+    for (const V3& end : {front, back}) {
       vertex(end - right - up, -1.0f, -1.0f);
       vertex(end + right - up, 1.0f, -1.0f);
       vertex(end + right + up, 1.0f, 1.0f);
@@ -1048,6 +1354,44 @@ struct Session::State {
     gl.BindBuffer(GL_ARRAY_BUFFER, buffer);
     gl.BufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(vertices.size() * sizeof(float)),
                   vertices.data(), GL_STREAM_DRAW);
+    gl.Uniform4f(colourAt, 0.2f, 0.2f, 0.23f, 1.0f);
+    gl.Uniform1f(diskAt, 0.0f);
+    glDrawArrays(GL_TRIANGLES, 0, 6);
+    gl.Uniform1f(diskAt, 1.0f);
+    glDrawArrays(GL_TRIANGLES, 6, 12);
+  }
+
+  // One eye's view of a laser. Where it lands is a cursor the app draws on the
+  // board, as a mouse's would be. The one not holding the pointer is fainter.
+  void DrawLaser(const XrView& view, const Ray& ray, bool faint) {
+    if (!ray.laser) return;
+    const V3& origin = ray.origin;
+    const V3& end = ray.end;
+    const float strength = faint ? 0.4f : 1.0f;
+    const M4 viewProjection = Multiply(Projection(view.fov, 0.02f, 50.0f), ViewOf(view.pose));
+    const V3 eye = From(view.pose.position);
+    std::vector<float> vertices;
+    const auto vertex = [&](V3 p, float a, float b) {
+      vertices.insert(vertices.end(), {p.x, p.y, p.z, a, b});
+    };
+    // The beam turns its face to the eye about its own length.
+    const V3 middle = (origin + end) * 0.5f;
+    const V3 side = Normalised(Cross(end - origin, eye - middle)) * kBeamHalfWidth;
+    if (ray.beam) {
+      vertex(origin - side, -1.0f, 0.0f);
+      vertex(origin + side, 1.0f, 0.0f);
+      vertex(end + side, 1.0f, 1.0f);
+      vertex(origin - side, -1.0f, 0.0f);
+      vertex(end + side, 1.0f, 1.0f);
+      vertex(end - side, -1.0f, 1.0f);
+    }
+    if (vertices.empty()) return;
+    gl.UseProgram(program);
+    gl.UniformMatrix4fv(viewProjectionAt, 1, GL_FALSE, viewProjection.m);
+    gl.BindVertexArray(vertexArray);
+    gl.BindBuffer(GL_ARRAY_BUFFER, buffer);
+    gl.BufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(vertices.size() * sizeof(float)),
+                  vertices.data(), GL_STREAM_DRAW);
     gl.Uniform1f(diskAt, 0.0f);
     // The shader premultiplies; fainter is less alpha.
     const auto colour = [&](float r, float g, float b, float a) {
@@ -1055,14 +1399,6 @@ struct Session::State {
     };
     colour(0.75f, 0.9f, 1.0f, 0.85f);
     glDrawArrays(GL_TRIANGLES, 0, 6);
-    if (dot) {
-      gl.Uniform1f(diskAt, 1.0f);
-      // Gold for the left button, blue for the right.
-      if (ray.pinched) colour(1.0f, 0.85f, 0.3f, 1.0f);
-      else if (ray.side) colour(0.45f, 0.75f, 1.0f, 1.0f);
-      else colour(1.0f, 1.0f, 1.0f, 0.95f);
-      glDrawArrays(GL_TRIANGLES, 6, 6);
-    }
   }
 };
 
@@ -1386,7 +1722,7 @@ bool Session::Start(std::string* error, std::string* notes) {
 void Session::Stop() {
   if (!state_) return;
   State& s = *state_;
-  if (s.frameBegun) EndFrame(0, 0);
+  if (s.frameBegun) EndFrame(0, 0, {});
   if (s.framebuffer != 0) s.gl.DeleteFramebuffers(1, &s.framebuffer);
   if (s.program != 0) s.gl.DeleteProgram(s.program);
   if (s.smiley != 0) s.gl.DeleteProgram(s.smiley);
@@ -1441,6 +1777,12 @@ void Session::SetCamera(const float position[3]) {
 
 bool Session::RoomLasts() const { return state_ && state_->roomLasts; }
 
+bool Session::TakeRoomMoved() {
+  if (!state_ || !state_->roomMoved) return false;
+  state_->roomMoved = false;
+  return true;
+}
+
 namespace {
 Pose PoseOf(const XrPosef& from) {
   Pose to;
@@ -1464,7 +1806,7 @@ void Session::Snapshot(Body* body) const {
   body->hand = s.handKnown;
   for (int j = 0; j < kJoints && body->hand; ++j) body->joints[j] = PoseOf(s.joints[j].pose);
   body->screen = PoseOf(s.screenPose);
-  body->screenSize[0] = kScreenWidth;
+  body->screenSize[0] = s.screenWidth;
   body->screenSize[1] = s.screenHeight;
 }
 
@@ -1501,6 +1843,20 @@ bool Session::BeginFrame(int width, int height, Pointer* pointer) {
     } else if (event.type == XR_TYPE_EVENT_DATA_INSTANCE_LOSS_PENDING) {
       s.running = false;
       s.lost = true;
+    } else if (event.type == XR_TYPE_EVENT_DATA_REFERENCE_SPACE_CHANGE_PENDING) {
+      // **The headset's own recentring** -- holding its system button -- puts
+      // the screen in front of you again too. Under Virtual Desktop it moves
+      // the room's own space (the stage) as well, so the camera, which is kept
+      // in it, is carried across to where it now is in the new one.
+      s.recentred = true;
+      const auto& change = reinterpret_cast<const XrEventDataReferenceSpaceChangePending&>(event);
+      const XrReferenceSpaceType room =
+          s.roomLasts ? XR_REFERENCE_SPACE_TYPE_STAGE : XR_REFERENCE_SPACE_TYPE_LOCAL;
+      if (change.referenceSpaceType == room && change.poseValid && s.cameraKnown) {
+        const XrPosef& from = change.poseInPreviousSpace;   // the new origin, in the old
+        s.camera = Rotate(Conjugate(from.orientation), s.camera - From(from.position));
+        s.roomMoved = true;
+      }
     }
     event = {XR_TYPE_EVENT_DATA_BUFFER};
   }
@@ -1530,12 +1886,15 @@ bool Session::BeginFrame(int width, int height, Pointer* pointer) {
     s.headPose = where.pose;
     s.headKnown = true;
     // Half a second in, rather than the first frame: see `headFrames`.
-    if (!s.placed && ++s.headFrames >= 45) s.Place();
+    if ((!s.placed && ++s.headFrames >= 45) || (s.placed && s.recentred)) s.Place();
+    s.recentred = false;
   }
 
   if (width > 0 && height > 0) {
-    s.screenHeight = kScreenWidth * static_cast<float>(height) / static_cast<float>(width);
+    s.screenWidth = s.screenHeight * static_cast<float>(width) / static_cast<float>(height);
   }
+  s.windowWidth = width;
+  s.windowHeight = height;
   s.Track(width, height, pointer);
 
   // The smiley's mouth goes to an "o" every few seconds, for a moment, and its
@@ -1543,13 +1902,22 @@ bool Session::BeginFrame(int width, int height, Pointer* pointer) {
   const double now = static_cast<double>(s.frame.predictedDisplayTime) * 1e-9;
   const float  dt = s.lastTime < 0.0 ? 0.0f : static_cast<float>(std::clamp(now - s.lastTime, 0.0, 0.1));
   s.lastTime = now;
+  while (!s.ripples.empty() && now - s.ripples.front().start > kRippleSeconds) {
+    s.ripples.erase(s.ripples.begin());
+  }
   s.mouth.Step(now, dt, s.random, 2.5f, 8.0f, 0.4f, 1.3f);
   s.brows.Step(now, dt, s.random, 3.5f, 10.0f, 0.5f, 1.2f);
   s.FindHole();
   return s.frame.shouldRender;
 }
 
-void Session::EndFrame(int width, int height) {
+void Session::SetSolids(const std::vector<Solid>& solids, const float background[3]) {
+  if (!state_) return;
+  state_->solids = solids;
+  for (int i = 0; i < 3; ++i) state_->background[i] = background[i];
+}
+
+void Session::EndFrame(int width, int height, const DrawSolids& draw) {
   if (!state_ || !state_->frameBegun) return;
   State& s = *state_;
   s.frameBegun = false;
@@ -1607,13 +1975,28 @@ void Session::EndFrame(int width, int height) {
       s.gl.BlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL_COLOR_BUFFER_BIT,
                            GL_NEAREST);
       s.CutHole(width, height);
+      if (s.windowWidth > 0) {
+        const float scale = static_cast<float>(width) / static_cast<float>(s.windowWidth);
+        glEnable(GL_SCISSOR_TEST);
+        glClearColor(s.background[0], s.background[1], s.background[2], 1.0f);
+        for (const Solid& solid : s.solids) {
+          if (!s.Stand(solid).stands) continue;
+          const float half = solid.side * 0.5f;
+          // The image is the right way up, as GL's are: its first row is the bottom.
+          glScissor(static_cast<GLint>((solid.x - half) * scale),
+                    static_cast<GLint>(static_cast<float>(height) - (solid.y + half) * scale),
+                    static_cast<GLsizei>(solid.side * scale), static_cast<GLsizei>(solid.side * scale));
+          glClear(GL_COLOR_BUFFER_BIT);
+        }
+        glDisable(GL_SCISSOR_TEST);
+      }
       s.Release(s.screen);
       quad.space = s.room;
       quad.eyeVisibility = XR_EYE_VISIBILITY_BOTH;
       quad.subImage.swapchain = s.screen;
       quad.subImage.imageRect = {{0, 0}, {width, height}};
       quad.pose = s.screenPose;
-      quad.size = {kScreenWidth, s.screenHeight};
+      quad.size = {s.screenWidth, s.screenHeight};
       // Opaque but for the hole, and premultiplied.
       quad.layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;
       layers.push_back(reinterpret_cast<XrCompositionLayerBaseHeader*>(&quad));
@@ -1630,12 +2013,32 @@ void Session::EndFrame(int width, int height) {
       glViewport(0, 0, eye.width, eye.height);
       glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
       glClear(GL_COLOR_BUFFER_BIT);
+      std::vector<State::Standing> standing;
+      std::vector<SolidView>       seen;
+      for (std::size_t k = 0; k < s.solids.size(); ++k) {
+        const State::Standing at = s.Stand(s.solids[k]);
+        if (!at.stands) continue;
+        standing.push_back(at);
+        SolidView view;
+        view.solid = static_cast<int>(k);
+        if (s.Look(s.views[i], eye.width, eye.height, at, &view)) seen.push_back(view);
+      }
+      if (draw && !seen.empty()) {
+        draw(eye.width, eye.height, seen);
+        // Whatever it set, this is the image being drawn into.
+        s.gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, s.framebuffer);
+        glViewport(0, 0, eye.width, eye.height);
+        glDisable(GL_SCISSOR_TEST);
+      }
       glDisable(GL_DEPTH_TEST);
       glDisable(GL_CULL_FACE);
       glEnable(GL_BLEND);
       s.gl.BlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
       s.gl.BlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+      for (const State::Standing& at : standing) s.DrawEdges(s.views[i], at);
+      s.DrawRipples(s.views[i], s.lastTime);
       s.DrawSmiley(s.views[i]);
+      for (int side = 0; side < 2; ++side) s.DrawGrip(s.views[i], s.rays[side]);
       for (int side = 0; side < 2; ++side) {
         s.DrawLaser(s.views[i], s.rays[side], side != s.active);
       }

@@ -13,6 +13,7 @@
 #include "raymath.h"
 #include "rlgl.h"
 #include "screen.h"
+#include "solid.h"
 
 namespace sb {
 namespace {
@@ -308,11 +309,15 @@ void Editor::ComposeMixed(App& app, Target& target, bool waitForFace) {
     RenderTexture2D canvas = screen->resolved;
     if (screen->msaa.framebuffer != 0) canvas.id = screen->msaa.framebuffer;
     app.SetBackdrop(screen == &screen_ ? BLACK : WHITE, /*grid=*/false);
+    // A volume stands in the room, in front of its window: drawn there, from
+    // the phone, and not on the screen as well.
+    app.SetSolidsStanding(body.head);
     OuterTarget() = &canvas;
     BeginTextureMode(canvas);
     app.Draw();
     EndTextureMode();
     OuterTarget() = nullptr;
+    app.SetSolidsStanding(false);
     if (screen->msaa.framebuffer != 0) glext::Resolve(screen->msaa, screen->resolved.id);
   }
   app.SetBackdrop(kCanvasBg, /*grid=*/true);
@@ -339,13 +344,14 @@ void Editor::ComposeMixed(App& app, Target& target, bool waitForFace) {
                    {0.0f, 0.0f, static_cast<float>(faceTexture_.width), static_cast<float>(faceTexture_.height)},
                    video, {0.0f, 0.0f}, 0.0f, WHITE);
   }
-  if (body.head) DrawMixed(body, video, target.height);
+  if (body.head) DrawMixed(app, body, video, target.width, target.height);
   EndTextureMode();
   OuterTarget() = nullptr;
   if (target.msaa.framebuffer != 0) glext::Resolve(target.msaa, target.resolved.id);
 }
 
-void Editor::DrawMixed(const xr::Body& body, Rectangle video, int frameHeight) {
+void Editor::DrawMixed(App& app, const xr::Body& body, Rectangle video, int frameWidth,
+                       int frameHeight) {
   // **The phone as GL wants a camera**: looking down its -z with y up. The
   // match is the other way about on both -- down +z, y down the picture -- so
   // those two rows of its turn and its place change sign.
@@ -475,20 +481,108 @@ void Editor::DrawMixed(const xr::Body& body, Rectangle video, int frameHeight) {
     }
   };
 
+  // **The volumes, standing in front of their windows** (solid.h), seen from
+  // the phone: each its own box's cloud along the phone's rays, over the part of
+  // the picture its corners cover, and its twelve edges.
+  std::vector<xr::Solid> solids;
+  app.Solids(&solids);
+  std::vector<solid::Standing> standing(solids.size());
+  for (std::size_t k = 0; k < solids.size(); ++k) {
+    standing[k] = solid::Stand(solids[k], body.screen, body.screenSize[0], body.screenSize[1],
+                               screenWidth_, screenHeight_);
+  }
+  const auto drawSolid = [&](std::size_t k) {
+    const solid::Standing& at = standing[k];
+    const double*          r = match_.rotation;
+    // Where the corners land in the picture, in fractions of it, down being
+    // down; all of it if one is beside or behind the phone.
+    double u0 = 1.0, u1 = 0.0, v0 = 1.0, v1 = 0.0;
+    bool   whole = false;
+    for (int c = 0; c < 8 && !whole; ++c) {
+      float p[3];
+      solid::Corner(at, c, p);
+      double cam[3];
+      for (int i = 0; i < 3; ++i) {
+        cam[i] = r[i * 3] * p[0] + r[i * 3 + 1] * p[1] + r[i * 3 + 2] * p[2] + match_.translation[i];
+      }
+      if (cam[2] < 0.01) { whole = true; break; }
+      const double u = match_.fx * cam[0] / cam[2] + match_.cx;
+      const double v = match_.fy * cam[1] / cam[2] + match_.cy;
+      u0 = std::min(u0, u);
+      u1 = std::max(u1, u);
+      v0 = std::min(v0, v);
+      v1 = std::max(v1, v);
+    }
+    if (whole) { u0 = 0.0; u1 = 1.0; v0 = 0.0; v1 = 1.0; }
+    u0 = std::clamp(u0, 0.0, 1.0);
+    u1 = std::clamp(u1, 0.0, 1.0);
+    v0 = std::clamp(v0, 0.0, 1.0);
+    v1 = std::clamp(v1, 0.0, 1.0);
+    // In the frame's pixels, and back, so the film lands on whole pixels.
+    const double x0 = std::floor(video.x + u0 * video.width), x1 = std::ceil(video.x + u1 * video.width);
+    const double y0 = std::floor(video.y + v0 * video.height), y1 = std::ceil(video.y + v1 * video.height);
+    if (x1 <= x0 || y1 <= y0) return;
+    u0 = (x0 - video.x) / video.width;
+    u1 = (x1 - video.x) / video.width;
+    v0 = (y0 - video.y) / video.height;
+    v1 = (y1 - video.y) / video.height;
+    // The phone's rays through the rectangle's right edge, top edge and
+    // middle, in its own axes (down +z, y down the picture), then the room's.
+    const double right[3] = {(u1 - u0) * 0.5 / match_.fx, 0.0, 0.0};
+    const double up[3] = {0.0, -(v1 - v0) * 0.5 / match_.fy, 0.0};
+    const double ahead[3] = {((u0 + u1) * 0.5 - match_.cx) / match_.fx,
+                             ((v0 + v1) * 0.5 - match_.cy) / match_.fy, 1.0};
+    const auto toRoom = [&](const double v[3], float out[3]) {
+      for (int i = 0; i < 3; ++i) {
+        out[i] = static_cast<float>(r[i] * v[0] + r[3 + i] * v[1] + r[6 + i] * v[2]);
+      }
+    };
+    float roomRight[3], roomUp[3], roomAhead[3];
+    toRoom(right, roomRight);
+    toRoom(up, roomUp);
+    toRoom(ahead, roomAhead);
+    const float eye[3] = {camera.x, camera.y, camera.z};
+    xr::SolidView view;
+    view.solid = static_cast<int>(k);
+    view.x = static_cast<int>(x0);
+    view.y = static_cast<int>(y0);
+    view.width = static_cast<int>(x1 - x0);
+    view.height = static_cast<int>(y1 - y0);
+    solid::ToCube(at, eye, roomRight, roomUp, roomAhead, &view);
+    app.DrawSolids(frameWidth, frameHeight, {view});
+    // Back to the phone's part of the frame for what comes after.
+    rlViewport(static_cast<int>(video.x), frameHeight - static_cast<int>(video.y + video.height),
+               static_cast<int>(video.width), static_cast<int>(video.height));
+    for (const auto& edge : solid::kEdges) {
+      float a[3], b[3];
+      solid::Corner(at, edge[0], a);
+      solid::Corner(at, edge[1], b);
+      DrawLine3D({a[0], a[1], a[2]}, {b[0], b[1], b[2]}, {0, 0, 0, 128});
+    }
+    rlDrawRenderBatchActive();
+  };
+
   // Far to near from the phone, so nearer things are drawn over farther ones.
   struct Thing {
-    float distance;
-    int   kind;   // 0 the screen, 1 the laser, 2 the eyes
+    float       distance;
+    int         kind;   // 0 the screen, 1 the laser, 2 the eyes, 3 a volume
+    std::size_t which = 0;
   };
   std::vector<Thing> things = {{Vector3Distance(camera, centre), 0}};
   if (laser) things.push_back({Vector3Distance(camera, Vector3Scale(Vector3Add(from, to), 0.5f)), 1});
   if (eyesShow) things.push_back({Vector3Distance(camera, head), 2});
+  for (std::size_t k = 0; k < standing.size(); ++k) {
+    if (!standing[k].stands) continue;
+    const Vector3 middle = {standing[k].centre[0], standing[k].centre[1], standing[k].centre[2]};
+    things.push_back({Vector3Distance(camera, middle), 3, k});
+  }
   std::sort(things.begin(), things.end(),
             [](const Thing& a, const Thing& b) { return a.distance > b.distance; });
   for (const Thing& thing : things) {
     if (thing.kind == 0) drawScreen();
     if (thing.kind == 1) drawLaser();
     if (thing.kind == 2) drawEyes();
+    if (thing.kind == 3) drawSolid(thing.which);
   }
 
   rlDrawRenderBatchActive();

@@ -50,6 +50,12 @@ testing* -- read it before launching anything.
   a fact stated in two places drifts.
 - **If a request contradicts `DESIGN.md`, say so before implementing it.** A
   contradiction left standing is how the vizes drifted (`DESIGN.md` §9).
+- **`TESTING.md` is what Hamish still has to try**, grouped by what it needs set
+  up (desktop, webcam, headset). Add to it whatever is built that only he can
+  check; take off what has been tried. While it has anything in it, end every
+  second reply or so with one short question naming a group and its time ("Got
+  five minutes for the desktop checks?") -- his time and setup vary, so it is
+  his call which, if any.
 - **`prompt/system.md` tells Claude-in-the-app how the language works.** When the
   language or the windows change, change it too, or the Claude in the app is told
   something false.

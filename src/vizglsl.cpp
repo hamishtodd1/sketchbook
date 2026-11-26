@@ -466,6 +466,10 @@ std::string FunctionUniforms() {
          "uniform int sbShape;\n"
          "uniform float sbThick;\n"
          "uniform vec3 sbOrbit;\n"
+         "uniform vec3 sbCamAt;\n"
+         "uniform vec3 sbCamRight;\n"
+         "uniform vec3 sbCamUp;\n"
+         "uniform vec3 sbCamAhead;\n"
          "uniform float sbLift;\n"
          "uniform float sbPixel;\n"
          "uniform vec2 sbAt;\n";
@@ -599,14 +603,14 @@ std::string FunctionHelpers(bool paintReal, bool paintColour, bool paintComplex,
   }
   if (volume) {
     // **Perspective**: a volume is a place you are looking into, and there the
-    // near things being bigger is exactly what says they are near.
+    // near things being bigger is exactly what says they are near. The camera
+    // is handed over whole -- the window's, or a headset eye's -- as the eye
+    // and the rays through the film's right edge, top edge and middle.
     out +=
         "vec3 sbHub() { vec2 mid = sbMid(); return vec3(mid.x, mid.y, 0.0); }\n"
         "void sbVolumeCamera(vec2 film, out vec3 o, out vec3 d) {\n"
-        "  vec3 fwd, rt, up;\n"
-        "  sbFrame(fwd, rt, up);\n"
-        "  o = sbHub() + sbEye() * sbOrbit.z * sbHalfSpan();\n"
-        "  d = normalize(fwd + (film.x * rt + film.y * up) * tan(0.4));\n"
+        "  o = sbCamAt;\n"
+        "  d = normalize(film.x * sbCamRight + film.y * sbCamUp + sbCamAhead);\n"
         "}\n"
         // Where a ray is inside the cube, as the distances along it it goes in
         // and comes out at -- the usual slab test. Empty if it misses.

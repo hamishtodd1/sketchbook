@@ -16,6 +16,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 #include "process.h"
 
@@ -29,6 +30,17 @@ struct Devices {
 // What there is to record with. Asks ffmpeg to list the devices, which opens
 // none of them.
 Devices Find();
+
+// **Every camera and microphone there is, for choosing between** (the menu's).
+// Listing takes ffmpeg half a second, so it is done in the background: `Relist`
+// asks, and `Listed` says what came back once it has. A choice is kept in
+// settings.txt as `camera` / `microphone`; `Chosen` is what a recording would
+// use -- the choice, or else the first listed -- empty for none; and `Next` is
+// the one after it, round to none and back to the first.
+void        Relist();
+bool        Listed(std::vector<std::string>* cameras, std::vector<std::string>* microphones);
+std::string Chosen(const std::string& kind, const std::vector<std::string>& listed);
+std::string Next(const std::string& kind, const std::vector<std::string>& listed);
 
 // The camera a recording would use, as ffmpeg's input arguments -- the test
 // picture under SKETCHBOOK_TEST_CAPTURE, so a test turns no real camera on.

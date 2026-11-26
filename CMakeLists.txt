@@ -85,6 +85,7 @@ add_executable(sketchbook
   src/xr_win32.cpp
   src/inject.cpp
   src/calibrate.cpp
+  src/solid.cpp
   src/camera_match.cpp
   src/process_win32.cpp
   src/busy_win32.cpp

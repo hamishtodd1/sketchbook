@@ -1,0 +1,16 @@
+sketchbook 3
+view 420 40 0.7
+aspect 1.5
+block -115.315 -230.63 20 0 0 0 0 0 0 51
+> float k;
+> float blob(vec3 q) {
+>   return (1.0 - length(q)) * sin(4.0 * q.x + k) * cos(4.0 * q.z);
+> }
+val k 0.3
+end
+block -115.315 115.315 20 0 0 0 0 620 0 52
+> \text A function of space is a volume. In VR it also stands in front of its window: put a hand in it and hold the trigger (or pinch), and it turns as your hand turns.
+end
+axis 1 0 0 0.3 4 0 1 0
+ref 0 k
+volume 0 807.206 -230.63 0 0 0 2.4 0.119214 0.49378 -0.417622 0.753367 5 1
