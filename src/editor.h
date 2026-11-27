@@ -52,6 +52,7 @@
 #include "glext.h"
 #include "process.h"
 #include "recording.h"
+#include "smooth.h"
 #include "transition.h"
 #include "video.h"
 
@@ -143,6 +144,11 @@ class Editor {
   Rectangle Ruler() const;
   Rectangle Track() const;
   Rectangle KeyRow() const;
+  // **How smooth the hands' motion is made**, along the timeline (smooth.h):
+  // its lane, the level at a source moment, and pressing and dragging there.
+  Rectangle SmoothRow() const;
+  double    SmoothingAt(double source) const;
+  void      HandleSmoothing(Vector2 mouse, bool* consumed);
   // The switches ticked, in the settings' order, and the timeline of each.
   std::vector<std::string> Ticked() const;
   Rectangle SwitchRow(int lane) const;
@@ -209,6 +215,8 @@ class Editor {
   App*                    app_ = nullptr;
   std::string             folder_;
   recording::Recording    recording_;
+  smooth::Smoother        smoother_;
+  bool                    smoothDrag_ = false;
   edit::Edit              edit_;
   double                  playhead_ = 0.0;   // output seconds
   bool                    playing_ = false;

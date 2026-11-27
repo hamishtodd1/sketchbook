@@ -10,6 +10,12 @@ fits it.
 
 ## Desktop only -- about five minutes
 
+- **Panning a volume.** In `sketches/volume.sketch`, left-drag inside the
+  volume: the cloud moves with the pointer, the cube's edges stay where they
+  are, and a small sphere shows at the middle (and `q` lights up in the box).
+  Right-drag still turns it. Hover `q` in the box: the sphere shows. Hover an
+  edge of the cube: a Recentre button comes up top right; pressing it puts the
+  cloud, the turn and the zoom back.
 - **The way back.** Pan right off everything: a blue arrow at the window's edge
   should point at the nearest thing, and following it gets you back. Zoom all
   the way out and in: it stops at a tenth and at eight times.
@@ -27,13 +33,19 @@ fits it.
   headset's, and may be silent while Virtual Desktop is not running: *Surface
   Stereo Microphones* is the laptop's.)
 
-## Desktop and the webcam -- about ten minutes
+## Desktop and the webcam -- about fifteen minutes
 
 - **A recording, start to finish, with the laptop's webcam.** Escape > Record,
   type and talk for twenty seconds, clap once where the webcam can see, Escape >
   Stop recording. Then `sketchbook.exe --edit <the folder in Videos\sketchbook>`:
   the clap should land with what the canvas was doing, and the sound should be
   there.
+- **Smoothing a recording.** Record a minute of dragging knobs, carrying a
+  window and panning (shakily, on purpose), then open it with `--edit`. On the
+  *smoothing* lane under the keys, press high up somewhere in the middle: the
+  motions there should go smooth, each starting and ending where it did. Drag
+  the point down and they are as recorded again. Render, and check the video
+  has it too.
 
 ## The headset -- about ten minutes
 

@@ -7,6 +7,7 @@
 #include "grid.h"
 #include "selection.h"
 #include "hover.h"
+#include "text.h"
 #include "theme.h"
 #include "windowname.h"
 
@@ -38,7 +39,7 @@ struct Eye {
 
 float Dot(Vector3 a, Vector3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
 
-Eye EyeFor(const VolumeView& view, float half) {
+Eye EyeFor(const VolumeView& view, Vector3 centre, float half) {
   float row[3][3];
   turn::Rows(view.turn, row);
   Eye eye;
@@ -46,8 +47,7 @@ Eye EyeFor(const VolumeView& view, float half) {
   eye.up = {row[1][0], row[1][1], row[1][2]};
   eye.fwd = {-row[2][0], -row[2][1], -row[2][2]};
   const float away = view.distance * half;
-  eye.at = {view.centre.x - eye.fwd.x * away, view.centre.y - eye.fwd.y * away,
-            -eye.fwd.z * away};
+  eye.at = {centre.x - eye.fwd.x * away, centre.y - eye.fwd.y * away, centre.z - eye.fwd.z * away};
   return eye;
 }
 
@@ -68,17 +68,20 @@ Vector2 Project(const Eye& eye, Vector3 p, Rectangle rect, float* depth) {
 constexpr int kEdges[12][2] = {{0, 1}, {1, 3}, {3, 2}, {2, 0}, {4, 5}, {5, 7},
                                {7, 6}, {6, 4}, {0, 4}, {1, 5}, {2, 6}, {3, 7}};
 
-// The cube the volume is drawn in, as twelve lines.
+// The cube the volume is drawn in, as twelve lines on screen (fewer when some
+// are behind the eye).
 //
 // The walls are where the function stops being drawn, and without them a cloud
 // floats in nothing with no way to tell how big it is or which way it has been
 // turned. Drawn here rather than marched in the shader because an edge is a
 // line and lines are what this side is good at -- and because a ray that has to
-// notice it passed near an edge is a much worse way of saying it.
-void DrawEdges(const VolumeView& view, Rectangle rect, float zoom) {
+// notice it passed near an edge is a much worse way of saying it. The eye moves
+// with the middle, so panning the cloud leaves them where they are: they say
+// which way it faces, not where it is.
+std::vector<std::pair<Vector2, Vector2>> Edges(const VolumeView& view, Vector3 hub, Rectangle rect) {
   const float half = std::max(view.span, 1e-4f) * 0.5f;
-  const Eye   eye = EyeFor(view, half);
-  const Vector3 hub = {view.centre.x, view.centre.y, 0.0f};
+  const Eye   eye = EyeFor(view, hub, half);
+  std::vector<std::pair<Vector2, Vector2>> out;
 
   Vector3 corner[8];
   for (int i = 0; i < 8; ++i) {
@@ -86,7 +89,6 @@ void DrawEdges(const VolumeView& view, Rectangle rect, float zoom) {
                  hub.z + ((i & 4) ? half : -half)};
   }
 
-  const float thickness = std::max(1.0f, 1.1f * zoom);
   for (const auto& edge : kEdges) {
     float   da = 0.0f, db = 0.0f;
     Vector3 a = corner[edge[0]];
@@ -104,14 +106,133 @@ void DrawEdges(const VolumeView& view, Rectangle rect, float zoom) {
                            a.z + (b.z - a.z) * cut};
       (da < kNear ? a : b) = mid;
     }
-    float   ignored = 0.0f;
-    Vector2 pa = Project(eye, a, rect, &ignored);
-    Vector2 pb = Project(eye, b, rect, &ignored);
-    DrawLineEx(pa, pb, thickness, Fade(BLACK, 0.5f));
+    float ignored = 0.0f;
+    out.emplace_back(Project(eye, a, rect, &ignored), Project(eye, b, rect, &ignored));
   }
+  return out;
+}
+
+float DistanceToSegment(Vector2 p, Vector2 a, Vector2 b) {
+  const float dx = b.x - a.x, dy = b.y - a.y;
+  const float t = std::clamp(((p.x - a.x) * dx + (p.y - a.y) * dy) / std::max(dx * dx + dy * dy, 1e-6f),
+                             0.0f, 1.0f);
+  return std::hypot(p.x - (a.x + dx * t), p.y - (a.y + dy * t));
+}
+
+// The marker's size, as a fraction of the cube's half-width.
+constexpr float kSphere = 0.08f;
+// How near a cube edge the pointer brings up the recentre button, in pixels,
+// and for how long it stays after.
+constexpr float  kEdgeReach = 7.0f;
+constexpr double kRecentreLinger = 1.5;
+
+Rectangle RecentreButton(Rectangle rect, float zoom) {
+  const float w = 70.0f * zoom, h = 20.0f * zoom, inset = 6.0f * zoom;
+  return {rect.x + rect.width - w - inset, rect.y + inset, w, h};
 }
 
 }  // namespace
+
+const mathprogram::Variable* VolumePanel::PointOf(const VolumeView& view) const {
+  if (view.block == nullptr) return nullptr;
+  const int which = view.block->VolumeFunction();
+  const std::vector<mathprogram::Function>& functions = view.block->Functions();
+  if (which < 0 || which >= static_cast<int>(functions.size())) return nullptr;
+  const mathprogram::Function& fn = functions[static_cast<std::size_t>(which)];
+  for (const mathprogram::Variable& variable : view.block->Variables()) {
+    if (variable.kind == mathprogram::Kind::Point && variable.argument &&
+        variable.declaredLine == fn.firstLine && variable.components.size() == 3) {
+      return &variable;
+    }
+  }
+  return nullptr;
+}
+
+Vector3 VolumePanel::CentreOf(const VolumeView& view) const {
+  if (const mathprogram::Variable* point = PointOf(view); point != nullptr) {
+    return {point->components[0], point->components[1], point->components[2]};
+  }
+  return {view.centre.x, view.centre.y, 0.0f};
+}
+
+// The marker sits at the cube's middle, which is the window's middle.
+bool VolumePanel::SphereHovered(std::size_t index, Rectangle rect, float zoom) const {
+  const VolumeView& view = views_[index];
+  if (PointOf(view) == nullptr) return false;
+  const Vector2 at = hover::Pointer();
+  if (!CheckCollisionPointRec(at, rect)) return false;
+  // Its radius on screen, as seen from the eye at the middle's distance.
+  const float reach = std::max(kSphere / (view.distance * kWide) * rect.width * 0.5f, 6.0f * zoom);
+  return std::hypot(at.x - (rect.x + rect.width * 0.5f), at.y - (rect.y + rect.height * 0.5f)) <= reach;
+}
+
+void VolumePanel::Pan(std::size_t index, Vector2 delta, const Viewport& viewport, FontStore& fonts) {
+  if (index >= views_.size() || (delta.x == 0.0f && delta.y == 0.0f)) return;
+  VolumeView&                  view = views_[index];
+  const mathprogram::Variable* point = PointOf(view);
+  if (point == nullptr) return;
+  const Rectangle rect = RectFor(index, viewport, fonts);
+  const float     half = std::max(view.span, 1e-4f) * 0.5f;
+  const Vector3   centre = CentreOf(view);
+  const Eye       eye = EyeFor(view, centre, half);
+  const float     perPixel = 2.0f * view.distance * half * kWide / std::max(rect.width, 1.0f);
+  const float     across = -delta.x * perPixel, upward = delta.y * perPixel;
+  view.block->SetComponentValues(point->name, {centre.x + eye.rt.x * across + eye.up.x * upward,
+                                               centre.y + eye.rt.y * across + eye.up.y * upward,
+                                               centre.z + eye.rt.z * across + eye.up.z * upward});
+}
+
+void VolumePanel::DevPan(Vector2 delta, const Viewport& viewport, FontStore& fonts) {
+  if (views_.empty()) return;
+  panning_ = true;
+  panView_ = 0;
+  Pan(0, delta, viewport, fonts);
+}
+
+void VolumePanel::Recentre(std::size_t index) {
+  if (index >= views_.size()) return;
+  VolumeView& view = views_[index];
+  if (const mathprogram::Variable* point = PointOf(view); point != nullptr) {
+    view.block->SetComponentValues(point->name, {0.0f, 0.0f, 0.0f});
+  }
+  view.centre = {0.0f, 0.0f};
+  view.turn = VolumeView{}.turn;
+  view.distance = VolumeView{}.distance;
+}
+
+void VolumePanel::ActiveVariables(const Viewport& viewport, FontStore& fonts,
+                                  std::vector<ActiveValue>* out) const {
+  if (out == nullptr) return;
+  for (std::size_t i = 0; i < views_.size(); ++i) {
+    const VolumeView& view = views_[i];
+    const mathprogram::Variable* point = PointOf(view);
+    if (point == nullptr) continue;
+    const Rectangle rect = RectFor(i, viewport, fonts);
+    const bool      held = panning_ && panView_ == i;
+    if (!held && !SphereHovered(i, rect, viewport.Zoom())) continue;
+    ActiveValue value{view.block, point->name, {rect.x + rect.width * 0.5f, rect.y + rect.height * 0.5f},
+                      /*wired=*/false, held};
+    const mathprogram::Function& fn =
+        view.block->Functions()[static_cast<std::size_t>(view.block->VolumeFunction())];
+    value.firstLine = fn.firstLine;
+    value.lastLine = fn.lastLine;
+    out->push_back(value);
+    return;
+  }
+}
+
+bool VolumePanel::MarkerFor(const CodeBlock* block, const std::string& name,
+                            const Viewport& viewport, FontStore& fonts, Vector2* at) const {
+  for (std::size_t i = 0; i < views_.size(); ++i) {
+    if (views_[i].block != block) continue;
+    const mathprogram::Variable* point = PointOf(views_[i]);
+    if (point == nullptr || point->name != name) continue;
+    const Rectangle rect = RectFor(i, viewport, fonts);
+    *at = {rect.x + rect.width * 0.5f, rect.y + rect.height * 0.5f};
+    return true;
+  }
+  return false;
+}
 
 bool VolumePanel::Sync(const Blocks& blocks) {
   const std::size_t before = views_.size();
@@ -156,6 +277,7 @@ void VolumePanel::Forget(const CodeBlock* block) {
   gone_.Drop([block](const VolumeView& view) { return view.block == block; });
   dragging_ = false;
   orbiting_ = false;
+  panning_ = false;
 }
 
 int VolumePanel::FlankCount(const CodeBlock* block) const {
@@ -214,6 +336,18 @@ bool VolumePanel::HandleInput(const Viewport& viewport, FontStore& fonts) {
   if (views_.empty()) return false;
   const Vector2 pointer = GetMousePosition();
 
+  // **Panning the cloud**, in the plane you are looking at: the cube's middle
+  // moves the other way, so the cloud follows the pointer -- as far in the
+  // function's units as the pointer went at the middle's depth.
+  if (panning_) {
+    if (panView_ >= views_.size() || IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) {
+      panning_ = false;
+      return true;
+    }
+    Pan(panView_, GetMouseDelta(), viewport, fonts);
+    return true;
+  }
+
   if (orbiting_) {
     if (orbitView_ >= views_.size() || IsMouseButtonReleased(MOUSE_BUTTON_RIGHT)) {
       orbiting_ = false;
@@ -269,6 +403,28 @@ bool VolumePanel::HandleInput(const Viewport& viewport, FontStore& fonts) {
         orbitView_ = i;
         return true;
       }
+      // Near an edge of the cube, the button that puts it all back comes up,
+      // and stays while it is being reached for.
+      const double    now = GetTime();
+      const Rectangle button = RecentreButton(rect, viewport.Zoom());
+      const bool      shown = recentreView_ == i && now < recentreUntil_;
+      bool            nearEdge = shown && CheckCollisionPointRec(pointer, button);
+      for (const auto& [a, b] : Edges(views_[i], CentreOf(views_[i]), rect)) {
+        nearEdge = nearEdge || DistanceToSegment(pointer, a, b) <= kEdgeReach * std::max(viewport.Zoom(), 0.5f);
+      }
+      if (nearEdge) {
+        recentreView_ = i;
+        recentreUntil_ = now + kRecentreLinger;
+      }
+      if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && shown && CheckCollisionPointRec(pointer, button)) {
+        Recentre(i);
+        return true;
+      }
+      if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && PointOf(views_[i]) != nullptr) {
+        panning_ = true;
+        panView_ = i;
+        return true;
+      }
     }
     if (!IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) return true;   // hovering claims it
     if (!onRim) return true;
@@ -296,15 +452,62 @@ void VolumePanel::Draw(const Viewport& viewport, FontStore& fonts) const {
 
     const Rectangle rect = RectFor(i, viewport, fonts);
     const float half = std::max(view.span, 1e-4f) * 0.5f;
-    const Eye   eye = EyeFor(view, half);
+    const Vector3 centre = CentreOf(view);
+    const Eye   eye = EyeFor(view, centre, half);
+    const float hub[3] = {centre.x, centre.y, centre.z};
     const float at[3] = {eye.at.x, eye.at.y, eye.at.z};
     const float right[3] = {eye.rt.x * kWide, eye.rt.y * kWide, eye.rt.z * kWide};
     const float up[3] = {eye.up.x * kWide, eye.up.y * kWide, eye.up.z * kWide};
     const float ahead[3] = {eye.fwd.x, eye.fwd.y, eye.fwd.z};
-    view.block->DrawVolumeInto(rect, view.centre, view.span, at, right, up, ahead);
+    view.block->DrawVolumeInto(rect, hub, view.span, at, right, up, ahead);
     BeginScissorMode(static_cast<int>(rect.x), static_cast<int>(rect.y),
                      static_cast<int>(rect.width), static_cast<int>(rect.height));
-    DrawEdges(view, rect, zoom);
+    const float thickness = std::max(1.0f, 1.1f * zoom);
+    for (const auto& [a, b] : Edges(view, centre, rect)) DrawLineEx(a, b, thickness, Fade(BLACK, 0.5f));
+
+    // The argument, as a small wireframe sphere at the middle: three great
+    // circles, in the function's own planes, so it turns with the cube.
+    if (const mathprogram::Variable* point = PointOf(view); point != nullptr) {
+      bool lit = (panning_ && panView_ == i) || SphereHovered(i, rect, zoom);
+      for (const ActiveValue& value : lit_) {
+        lit = lit || (value.block == view.block && value.name == point->name);
+      }
+      if (lit) {
+        const Color  tint = view.block->VariableColor(point->name);
+        const float  r = kSphere * half;
+        const Vector3 axes[3] = {{1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 1.0f}};
+        constexpr int kSteps = 32;
+        for (int c = 0; c < 3; ++c) {
+          const Vector3 u = axes[c], v = axes[(c + 1) % 3];
+          Vector2       was{};
+          for (int k = 0; k <= kSteps; ++k) {
+            const float   t = 6.2831853f * static_cast<float>(k) / kSteps;
+            const Vector3 p = {centre.x + r * (std::cos(t) * u.x + std::sin(t) * v.x),
+                               centre.y + r * (std::cos(t) * u.y + std::sin(t) * v.y),
+                               centre.z + r * (std::cos(t) * u.z + std::sin(t) * v.z)};
+            float         depth = 0.0f;
+            const Vector2 now = Project(eye, p, rect, &depth);
+            if (k > 0) DrawLineEx(was, now, std::max(1.2f, 1.4f * zoom), tint);
+            was = now;
+          }
+        }
+      }
+    }
+
+    // The button that puts the cloud, the turn and the zoom back.
+    if (recentreView_ == i && GetTime() < recentreUntil_ && !(panning_ && panView_ == i)) {
+      const Rectangle button = RecentreButton(rect, zoom);
+      const bool      over = CheckCollisionPointRec(pointer, button);
+      DrawRectangleRounded(button, 0.4f, 8, over ? kAccentHover : Fade(kAccent, 0.85f));
+      const float em = 11.0f * zoom;
+      if (em >= 5.0f) {
+        const char* label = "Recentre";
+        const float w = text::Measure(fonts, Face::MainRegular, label, em);
+        text::Draw(fonts, Face::MainRegular, label,
+                   {button.x + (button.width - w) * 0.5f, button.y + button.height * 0.5f + em * 0.34f},
+                   em, RAYWHITE);
+      }
+    }
     EndScissorMode();
     DrawRectangleLinesEx(rect, std::max(1.0f, 1.0f * zoom), Fade(kCodeFg, 0.25f));
     if (carried || PointOnRim(rect, hover::Pointer())) DrawRim(rect, zoom, carried);
@@ -341,10 +544,12 @@ void VolumePanel::DrawSolid(std::size_t index, Rectangle rect, const float origi
   if (view.block == nullptr) return;
   // The cube's own coordinates to the function's: its middle, and a half-width
   // to a unit. A ray's direction only matters up to its length.
-  const float half = std::max(view.span, 1e-4f) * 0.5f;
-  const float at[3] = {view.centre.x + origin[0] * half, view.centre.y + origin[1] * half,
-                       origin[2] * half};
-  view.block->DrawVolumeInto(rect, view.centre, view.span, at, right, up, ahead);
+  const float   half = std::max(view.span, 1e-4f) * 0.5f;
+  const Vector3 centre = CentreOf(view);
+  const float   hub[3] = {centre.x, centre.y, centre.z};
+  const float   at[3] = {centre.x + origin[0] * half, centre.y + origin[1] * half,
+                         centre.z + origin[2] * half};
+  view.block->DrawVolumeInto(rect, hub, view.span, at, right, up, ahead);
 }
 
 // ------------------------------------------------------------------ selection

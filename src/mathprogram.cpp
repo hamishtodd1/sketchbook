@@ -558,6 +558,7 @@ std::string ShaderPrologue(const std::vector<Variable>& variables,
       "uniform vec3 sbCamRight;\n"
       "uniform vec3 sbCamUp;\n"
       "uniform vec3 sbCamAhead;\n"
+      "uniform float sbHubZ;\n"     // a volume's cube's middle, how deep (its x and y are sbMid)
       "uniform float sbLift;\n"     // how far a surface is allowed to rise
       "uniform float sbPixel;\n"    // one pixel, in value units, when a grab is asked
       "uniform vec2 sbAt;\n"        // where the pointer is, when a grab is asked
@@ -621,9 +622,10 @@ std::string ShaderPrologue(const std::vector<Variable>& variables,
                std::to_string(literal.components.size()) + "];\n";
         continue;
       }
-      out += std::string(variable.kind == Kind::Color   ? "uniform vec3 "
-                         : variable.kind == Kind::Point ? "uniform vec2 "
-                                                        : "uniform float ") +
+      const bool space = variable.kind == Kind::Point && literal.components.size() == 3;
+      out += std::string(variable.kind == Kind::Color || space ? "uniform vec3 "
+                         : variable.kind == Kind::Point        ? "uniform vec2 "
+                                                               : "uniform float ") +
              literal.uniform + ";\n";
     }
   }
@@ -2038,14 +2040,25 @@ void Program::Rebuild(const std::vector<std::string>& lines, const Canvas& canva
             variable.components = xy;
             given = literal.uniform;
           } else if (glslType == "vec3" && !mathline::IsColorType(type)) {
-            // A point of space: chosen, with no knob of its own yet.
-            knob = false;
-            const char* const axes[] = {"x", "y", "z"};
-            given = glslType + "(";
-            for (int i = 0; i < 3; ++i) {
-              given += (i == 0 ? "" : ", ") + std::to_string(types::ExampleReal(name + "." + axes[i]));
+            // **A point of space**, three numbers behind one vec3: kept, else
+            // saved, else the origin -- the middle of its volume's cube, which
+            // panning the cloud moves, and which starts where the volume always
+            // has.
+            variable.kind = Kind::Point;
+            std::vector<float> xyz = {0.0f, 0.0f, 0.0f};
+            if (auto was = previousColour.find(keptAs);
+                was != previousColour.end() && was->second.size() == 3) {
+              xyz = was->second;
+            } else {
+              for (const auto& [named, value] : restore_) {
+                if (named == keptAs + ".x") xyz[0] = value;
+                if (named == keptAs + ".y") xyz[1] = value;
+                if (named == keptAs + ".z") xyz[2] = value;
+              }
             }
-            given += ")";
+            literal.components = xyz;
+            variable.components = xyz;
+            given = literal.uniform;
           } else {
             knob = false;
           }

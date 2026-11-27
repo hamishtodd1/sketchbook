@@ -23,6 +23,7 @@ constexpr float kPieceGap = 3.0f;        // between two pieces, where a cut is
 constexpr float kLaneHeight = 12.0f;     // a row of keys
 constexpr float kSwitchLane = 18.0f;     // a switch's timeline
 constexpr float kSoundLane = 22.0f;      // a sound's
+constexpr float kSmoothLane = 30.0f;     // how smooth the hands' motion is made
 constexpr Color kWindowBg = {22, 22, 20, 255};
 constexpr Color kTimelineBg = {30, 31, 27, 255};
 constexpr Color kPieceFill = {74, 96, 130, 255};
@@ -37,6 +38,7 @@ constexpr Color kSpanFill = {196, 150, 92, 255};
 constexpr Color kSpanChosen = {236, 196, 140, 255};
 constexpr Color kSoundFill = {82, 150, 140, 255};
 constexpr Color kSoundChosen = {130, 206, 190, 255};
+constexpr Color kSmoothInk = {190, 150, 236, 255};
 
 // ffprobe, beside ffmpeg.
 std::string Ffprobe() {
@@ -69,6 +71,7 @@ int LaneOf(const std::string& target) {
 bool Editor::Open(const std::string& folder, App* app, std::string* error) {
   if (!recording_.Load(folder, error)) return false;
   if (!edit_.Load(folder, recording_.Duration(), error)) return false;
+  smoother_.Build(recording_);
   folder_ = folder;
   app_ = app;
   app_->BeginPlayback(recording_.CanvasPath());
@@ -230,7 +233,7 @@ std::string Editor::SoundGraph(int firstLaid) const {
 Rectangle Editor::Panel() const {
   const float w = static_cast<float>(GetScreenWidth());
   const float h = static_cast<float>(GetScreenHeight());
-  const float tall = kPanelHeight + kSwitchLane * static_cast<float>(Ticked().size()) +
+  const float tall = kPanelHeight + kSmoothLane + kSwitchLane * static_cast<float>(Ticked().size()) +
                      kSoundLane * static_cast<float>(edit_.Sounds().size());
   return {0.0f, h - tall, w, tall};
 }
@@ -244,8 +247,69 @@ std::vector<std::string> Editor::Ticked() const {
   return out;
 }
 
-Rectangle Editor::SwitchRow(int lane) const {
+Rectangle Editor::SmoothRow() const {
   const Rectangle row = KeyRow();
+  return {row.x, row.y + row.height + 4.0f, row.width, kSmoothLane - 4.0f};
+}
+
+double Editor::SmoothingAt(double source) const {
+  return edit::Level(edit_.FindTrack(edit::kSmoothTrack), source);
+}
+
+void Editor::HandleSmoothing(Vector2 mouse, bool* consumed) {
+  const Rectangle row = SmoothRow();
+  const auto level = [&](float y) {
+    return std::clamp((row.y + row.height - y) / row.height, 0.0f, 1.0f) * edit::kMostSmoothing;
+  };
+  const auto keyNear = [&](double at) {
+    const edit::Track* track = edit_.FindTrack(edit::kSmoothTrack);
+    for (int k = 0; track != nullptr && k < static_cast<int>(track->keys.size()); ++k) {
+      if (std::abs(track->keys[static_cast<std::size_t>(k)].at - at) < 1e-6) return k;
+    }
+    return -1;
+  };
+  if (smoothDrag_) {
+    *consumed = true;
+    // Where the pointer is now: the key goes there, in time and in level.
+    const double at = std::clamp(edit_.SourceNear(TimeAt(mouse.x)), 0.0, recording_.Duration());
+    const edit::Track* track = edit_.FindTrack(edit::kSmoothTrack);
+    if (track != nullptr && selectedKey_ >= 0 && selectedKey_ < static_cast<int>(track->keys.size())) {
+      edit_.RemoveKey(edit::kSmoothTrack, selectedKey_);
+      edit_.SetKey(edit::kSmoothTrack, at, {level(mouse.y)});
+      selectedKey_ = keyNear(at);
+      selectedTrack_ = edit::kSmoothTrack;
+    }
+    if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) {
+      smoothDrag_ = false;
+      Changed();
+    }
+    return;
+  }
+  if (*consumed || !IsMouseButtonPressed(MOUSE_BUTTON_LEFT) || !CheckCollisionPointRec(mouse, row)) return;
+  *consumed = true;
+  playing_ = false;
+  selected_ = selectedJoin_ = selectedSpan_ = selectedSound_ = -1;
+  Before();
+  // A key under the pointer is taken hold of; anywhere else, one is put there.
+  selectedKey_ = -1;
+  if (const edit::Track* track = edit_.FindTrack(edit::kSmoothTrack)) {
+    for (int k = 0; k < static_cast<int>(track->keys.size()); ++k) {
+      const edit::Key& key = track->keys[static_cast<std::size_t>(k)];
+      const double     out = edit_.OutputAt(key.at);
+      if (out >= 0.0 && std::abs(mouse.x - XAt(out)) < 7.0f) selectedKey_ = k;
+    }
+  }
+  if (selectedKey_ < 0) {
+    const double at = std::clamp(edit_.SourceNear(TimeAt(mouse.x)), 0.0, recording_.Duration());
+    edit_.SetKey(edit::kSmoothTrack, at, {level(mouse.y)});
+    selectedKey_ = keyNear(at);
+  }
+  selectedTrack_ = edit::kSmoothTrack;
+  smoothDrag_ = selectedKey_ >= 0;
+}
+
+Rectangle Editor::SwitchRow(int lane) const {
+  const Rectangle row = SmoothRow();
   return {row.x, row.y + row.height + 4.0f + kSwitchLane * static_cast<float>(lane), row.width,
           kSwitchLane - 3.0f};
 }
@@ -258,7 +322,7 @@ Rectangle Editor::SpanRect(int lane, const edit::Span& span) const {
 }
 
 Rectangle Editor::SoundRow(int index) const {
-  const Rectangle row = KeyRow();
+  const Rectangle row = SmoothRow();
   const float     below = row.y + row.height + 4.0f + kSwitchLane * static_cast<float>(Ticked().size());
   return {row.x, below + kSoundLane * static_cast<float>(index), row.width, kSoundLane - 3.0f};
 }
@@ -848,9 +912,14 @@ void Editor::Show() {
     view->centreY = held[1];
     view->zoom = static_cast<float>(view->height) / held[2];
   };
-  const auto viewAt = [this](int frame) {
+  // What the recording has at a frame -- with the hands' motion smoothed as
+  // much as the edit asks for there.
+  const auto viewAt = [this](int frame, double source) {
     recording::View view;
-    if (recording_.FrameCount() > 0) view = recording_.FrameRecord(std::max(frame, 0)).view;
+    if (recording_.FrameCount() > 0) {
+      view = smoother_.View(recording_.FrameRecord(std::max(frame, 0)).view, std::max(frame, 0),
+                            SmoothingAt(source));
+    }
     view.built.clear();
     return view;
   };
@@ -859,14 +928,17 @@ void Editor::Show() {
     // canvas where the next begins.
     const edit::Piece& before = edit_.Pieces()[static_cast<std::size_t>(moment.piece - 1)];
     const edit::Piece& after = edit_.Pieces()[static_cast<std::size_t>(moment.piece)];
-    char key[96];
-    std::snprintf(key, sizeof(key), "%d %.4f %.4f", moment.piece, before.to, after.from);
+    char key[128];
+    std::snprintf(key, sizeof(key), "%d %.4f %.4f %.3f %.3f", moment.piece, before.to, after.from,
+                  SmoothingAt(before.to), SmoothingAt(after.from));
     if (cutKey_ != key) {
       cutKey_ = key;
       const int from = recording_.FrameAt(before.to);
       cutFrame_ = recording_.FrameAt(after.from);
-      cutBefore_ = {recording_.CanvasAt(from), viewAt(from)};
-      cutAfter_ = {recording_.CanvasAt(cutFrame_), viewAt(cutFrame_)};
+      cutBefore_ = {smoother_.Canvas(recording_.CanvasAt(from), from, SmoothingAt(before.to)),
+                    viewAt(from, before.to)};
+      cutAfter_ = {smoother_.Canvas(recording_.CanvasAt(cutFrame_), cutFrame_, SmoothingAt(after.from)),
+                   viewAt(cutFrame_, after.from)};
     }
     App::CutEnd from = cutBefore_, to = cutAfter_;
     keyed(&from.view, before.to);
@@ -905,7 +977,7 @@ void Editor::Show() {
     shownFrame_ = frame;
   }
   // Before the first frame, it looks as the first frame does.
-  recording::View view = viewAt(frame);
+  recording::View view = viewAt(frame, moment.source);
   keyed(&view, moment.source);
   if (view.zoom > 0.0f) {
     cameraX_ = view.centreX;
@@ -915,7 +987,8 @@ void Editor::Show() {
   view.built = std::move(built);
   std::vector<std::string> lastBuilt;
   if (jumped && view.focus >= 0 && view.typed) lastBuilt = recording_.LastBuilt(frame, view.focus);
-  app_->ShowRecorded(canvas_, view, jumped, lastBuilt);
+  app_->ShowRecorded(smoother_.Canvas(canvas_, frame, SmoothingAt(moment.source)), view, jumped,
+                     lastBuilt);
   app_->ShiftBoxes(ShiftsAt(canvas_, moment.source));
   pointer_ = {view.pointerX, view.pointerY};
   pointerKnown_ = std::abs(view.pointerX) < 1.0e8f;
@@ -1084,6 +1157,7 @@ void Editor::Update() {
 
   const Vector2 mouse = GetMousePosition();
   bool          consumed = false;
+  HandleSmoothing(mouse, &consumed);
   HandleSwitches(mouse, &consumed);
   HandleSounds(mouse, &consumed);
   if (IsFileDropped()) {
@@ -1326,6 +1400,36 @@ void Editor::Draw(FontStore& fonts) {
         DrawTriangle(top, bottom, right, chosen ? WHITE : ink);
       }
     }
+  }
+
+  // How smooth the hands' motion is made: a line across its lane, as high as
+  // the smoothing at each moment, through its keys.
+  {
+    const Rectangle sr = SmoothRow();
+    DrawRectangleRec(sr, Fade(kSmoothInk, 0.08f));
+    const auto yOf = [&](double level) {
+      return sr.y + sr.height - static_cast<float>(std::clamp(level / edit::kMostSmoothing, 0.0, 1.0)) * sr.height;
+    };
+    Vector2 was{};
+    bool    have = false;
+    for (float x = sr.x; x <= sr.x + sr.width; x += 3.0f) {
+      const Vector2 now = {x, yOf(SmoothingAt(edit_.SourceNear(TimeAt(x))))};
+      if (have) DrawLineEx(was, now, 1.5f, Fade(kSmoothInk, 0.8f));
+      was = now;
+      have = true;
+    }
+    if (const edit::Track* track = edit_.FindTrack(edit::kSmoothTrack)) {
+      for (int k = 0; k < static_cast<int>(track->keys.size()); ++k) {
+        const edit::Key& key = track->keys[static_cast<std::size_t>(k)];
+        const double     out = edit_.OutputAt(key.at);
+        if (out < 0.0 || key.value.empty()) continue;
+        const bool chosen = selectedTrack_ == edit::kSmoothTrack && selectedKey_ == k;
+        DrawCircleV({XAt(out), yOf(key.value[0])}, chosen ? 5.0f : 3.5f, chosen ? WHITE : kSmoothInk);
+      }
+    }
+    char said[64];
+    std::snprintf(said, sizeof(said), "smoothing %.2f s", SmoothingAt(edit_.At(playhead_).source));
+    text::Draw(fonts, Face::Mono, said, {sr.x + 4.0f, sr.y + 11.0f}, 11.0f, Fade(kCodeFg, 0.45f));
   }
 
   // The switches' timelines, a block wherever one is on.

@@ -69,6 +69,13 @@ struct Track {
 std::vector<float> Evaluate(const Track& track, double at, const std::vector<float>& recorded,
                             unsigned proportional = 0);
 
+// **How much the hands' motion is smoothed** (smooth.h), at source time `at`:
+// the `smooth` track's first number, in seconds, straight from key to key and
+// held beyond them; nought with no keys.
+inline constexpr const char* kSmoothTrack = "smooth";
+inline constexpr float       kMostSmoothing = 1.0f;
+double Level(const Track* track, double at);
+
 // **Switches**: what is either on or off in the video -- the pointer, to begin
 // with. Each is ticked in the edit's settings, which gives it a timeline, and is
 // on wherever a block on that timeline is. A block is a stretch of the

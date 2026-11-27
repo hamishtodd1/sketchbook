@@ -135,6 +135,8 @@ std::string App::DescribeBox(CodeBlock& block) {
     for (const mathprogram::Variable& variable : program.variables()) {
       out += "  " + variable.name + " : " + variable.type;
       out += !variable.free                              ? " (derived)"
+             : variable.kind == mathprogram::Kind::Point && variable.components.size() == 3
+                 ? " (free: the middle of its volume's cube; he pans the cloud to move it)"
              : variable.kind == mathprogram::Kind::Point ? " (free: a loupe he drags on its Plane)"
                                                          : " (free: has a knob)";
       if (variable.local) out += " (inside a function)";
@@ -155,7 +157,10 @@ std::string App::DescribeBox(CodeBlock& block) {
         // nothing about which blade is which.
         std::vector<std::string> names;
         if (variable.kind == mathprogram::Kind::Color) names = {"r", "g", "b"};
-        else if (variable.kind == mathprogram::Kind::Point) names = {"x", "y"};
+        else if (variable.kind == mathprogram::Kind::Point) {
+          names = {"x", "y", "z"};
+          names.resize(std::min<std::size_t>(names.size(), variable.components.size()));
+        }
         else if (variable.kind == mathprogram::Kind::Multivector) {
           names = clifford::MemberNames(variable.type, block.Algebra());
         }

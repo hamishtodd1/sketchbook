@@ -40,7 +40,7 @@ it, then use the arrow keys.
 | --- | --- |
 | Right-drag (or middle-drag) | Pan |
 | Drag one finger | Pan |
-| Wheel, trackpad pinch, two-finger pinch | Zoom -- over a conversation, scroll it; inside a picture, surface, volume or space window, that window's own zoom |
+| Wheel, trackpad pinch, two-finger pinch | Zoom, from a tenth to eight times -- over a conversation, scroll it; inside a picture, surface, volume or space window, that window's own zoom |
 | Drag a window's bottom-right grip | Resize it, keeping its shape (a conversation: width and height apart) |
 | Type with nothing selected | Start a new box where you are looking |
 | Click a box | Put the caret there; the box turns into code |
@@ -52,6 +52,8 @@ it, then use the arrow keys.
 | Press a number line off its markers | Make a new variable there |
 | Right-drag a number line | Scroll that axis |
 | Right-drag, or two-finger drag, a 3D window | Turn it |
+| Left-drag inside a volume | Pan the cloud within its cube: its `vec3` argument is the cube's middle, and moves; a small sphere marks it while you pan, or point at the argument there or in the box |
+| Hover a volume's cube's edges | A Recentre button: the cloud, the turn and the zoom back as they opened |
 | Drag across a box's text | Highlight it |
 | Double-click a name | Highlight the whole name |
 | Drag highlighted text out of the box | That variable gets a number line of its own |
@@ -69,14 +71,14 @@ it, then use the arrow keys.
 | `Ctrl`+`Shift`+`D` | Skip: let go of the newest highlight and take the next one instead |
 | `Alt`+`D` | With several carets: count on from the first highlight (4 4 4 to 4 5 6, a a a to a b c) |
 | `Escape` | With several carets, back to the first one |
-| `Home` with no caret | Frame everything on screen |
-| Panned off everything | A blue arrow at the edge points at the nearest thing |
+| `Home` with no caret | Frame what is on screen |
+| Panned off everything | A blue arrow at the window's edge points at the nearest thing |
 | Click a slide's rim | Go to that slide |
 | `left` / `right`, or a two-finger swipe, on a slide | Previous / next slide |
 | Drag a picture's other corners | Crop it |
 | Drop a file on the window | A picture, a video, or a canvas to open |
 | `Ctrl`+`S` / `Ctrl`+`O` | Save / open a canvas |
-| `Esc` | The menu: new canvas, recent canvases, slides, files, fullscreen |
+| `Esc` | The menu, in two columns when there is room: canvases (new, recent, save, open, insert) and slides; then a conversation with Claude, recording and its camera and microphone, how boxes read, the API key, fullscreen and VR |
 
 Canvases save themselves as you work. A canvas that never came from a file is
 given one under `%APPDATA%/sketchbook/untitled`; `Ctrl`+`S` gives it a name. The
@@ -107,27 +109,33 @@ in `%APPDATA%\sketchbook\settings.txt`.
 in the room, over passthrough; the window goes on showing it too. A Quest needs
 Meta Quest Link, with *Developer Runtime Features* and *Passthrough over Meta
 Quest Link* on under Settings > Beta. Or Virtual Desktop, with its passthrough
-on, keyed on magenta (the space behind the screen is painted that colour).
+on, keyed on magenta (the space behind the screen is painted that colour); its
+passthrough *hands* option cuts halos round your hands, and is best off. For
+hands rather than controllers, hand tracking has to be on in the headset's own
+settings: it switches between the two by itself when the controllers are put
+down or picked up, and the app uses whichever it is given. Your hands and the
+controllers are drawn as grey stand-ins, since the board hides the real ones.
 
 | Input | Action |
 | --- | --- |
-| Either hand, index or middle fingertip within 2.5 cm of the board | Points straight in from the index tip; the fingers' shadows show on the board |
+| Either hand, index or middle fingertip within 2.5 cm of the board | Points straight in from the index tip; the fingers' shadows show on the board, and a fingertip pushed into the board goes behind it |
 | Index finger to thumb, at the board | Click; hold to drag. A rod from thumb to the nearer fingertip shows how close the pinch is; its mark is where it counts |
 | Middle finger to thumb, anywhere; a side button, anywhere | The right button: move the canvas |
 | Point the right controller; its trigger / its side button | The laser, its arrow on the board; left click / right click |
 | The left controller's tip on the board; its trigger / side button | Points there; left click / right click. Either tip within a few cm of the board points straight in; touching it makes a ripple, not a click |
-| Both side buttons (or both middle fingers to thumbs), then move the hands apart or together | Zoom in or out about where the right points: what the wheel does there, so over a number line, plot or volume, that window's own zoom |
+| Both side buttons (or both middle fingers to thumbs), then move the hands apart or together | Zoom in or out about where the right points: what the wheel does there, so over a number line, plot or volume, that window's own zoom. Let one go and the other moves the canvas again |
 | Hand or controller tip inside a volume's cube, then pinch / trigger and turn | Turn the volume (`sketches/volume.sketch`) |
 | `Ctrl+Shift+2`, or the headset's own recentring | Put the screen in front of you again |
 | `Ctrl+Shift+3`, with your right index fingertip (or controller tip) on the phone filming you | That is where the camera is: a smiley stands there, and the screen has a hole where it is behind it |
-| **Escape menu** > Match the camera to the room | The phone's picture, live: pinch where it can see your hand, hold still, then point at your fingertip in the frozen picture and pinch on it. Ten or more, near the phone and far from it; the yellow dots should then sit on your hand. `Enter` keeps it, `Backspace` takes the last back, `Escape` leaves |
+| **Escape menu** > Match the camera to the room | The phone's picture, live: pinch where it can see your hand, hold still, then point at your fingertip in the frozen picture and pinch on it. Ten or more, near the phone and far from it; the yellow dots should then sit on your fingertips. `Enter` keeps it, `Backspace` takes the last back, `Escape` leaves |
+| The keyboard and the mouse | As always; with no hand at the board, the mouse's arrow is drawn on it |
 
 A recording made in VR with the camera matched is edited as mixed reality: the
-phone's picture, with the screen, the laser and eyes on the headset drawn over
-it from where the phone was. In the editor, `[` and `]` move the phone's picture
-a frame later or earlier (`Shift`: a tenth of a second).
-
-| The keyboard | As always |
+phone's picture, with the screen, the right controller's laser and eyes on the
+headset drawn over it from where the phone was. Your hands are never shown: a
+recording keeps only each fingertip's place and whether it was pinching. In the
+editor, `[` and `]` move the phone's picture a frame later or earlier (`Shift`:
+a tenth of a second).
 
 `sketchbook.exe --edit <folder>` opens one in the editor:
 
@@ -153,16 +161,21 @@ a frame later or earlier (`Shift`: a tenth of a second).
 | Wheel / `Shift`+wheel over the timeline | Zoom it about the pointer / slide it |
 | `Left`, `Right` (`Shift`: a frame) | A second back or on |
 | `Home`, `End` | Either end |
+| Press or drag on the *smoothing* lane, under the keys | A point of how much the hands' motion is smoothed there: higher is smoother, the bottom is as recorded; `Delete` removes the chosen point |
 | `Ctrl`+`R` | Render the edit to `video.mp4` in the recording's folder (1080p, 60 fps); `Escape` stops it |
 
 The editor shows the video as it will be: the canvas framed 16:9, with your face
 in the corner. Where a piece was taken out, half a second of transition (purple)
 moves what was there to what comes next; clicking it selects it. A move of the
 face, a box or the camera is a key at the playhead (diamonds under the timeline:
-camera, face, boxes), reached over the half second before it and held after. The microphone plays along, cut
-as the pieces are, and is silent through a transition; the rendered video has
-the same sound. Every change is saved at once,
-to `edit.txt` in the recording's folder; the recording itself is never changed.
+camera, face, boxes), reached over the half second before it and held after.
+Under the keys, the purple *smoothing* line says how much every motion the
+hands made -- knobs dragged, windows carried, the camera, the pointer, a
+volume's cloud -- is smoothed at each moment; each keeps its start and its end.
+The microphone plays along, cut as the pieces are, and is silent through a
+transition; the rendered video has the same sound. Every change is saved at
+once, to `edit.txt` in the recording's folder; the recording itself is never
+changed.
 
 ## Licence
 

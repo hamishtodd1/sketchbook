@@ -2167,9 +2167,29 @@ void Session::Snapshot(Body* body) const {
   const State& s = *state_;
   body->head = s.headKnown;
   body->headPose = PoseOf(s.headPose);
-  const State::Hand& right = s.hand[State::kRight];
-  body->hand = right.known;
-  for (int j = 0; j < kJoints && body->hand; ++j) body->joints[j] = PoseOf(right.joints[j].pose);
+  for (int side = 0; side < 2; ++side) {
+    Reach&            reach = body->hands[side];
+    const State::Ray& ray = s.rays[side];
+    const State::Hand& h = s.hand[side];
+    reach.pinched = ray.pinched;
+    reach.side = ray.side;
+    if (h.known) {
+      reach.kind = 1;
+      reach.tip = PoseOf(h.joints[XR_HAND_JOINT_INDEX_TIP_EXT].pose);
+      reach.middle = PoseOf(h.joints[XR_HAND_JOINT_MIDDLE_TIP_EXT].pose);
+    } else if (ray.controller && ray.laser) {
+      // The aim as the laser was drawn: from its start, turned so its -z is
+      // along the laser (the turn about it says nothing to a laser).
+      reach.kind = 2;
+      const V3 d = ray.direction;
+      XrQuaternionf q{d.y, -d.x, 0.0f, 1.0f - d.z};
+      if (q.w < 1e-6f) q = {1.0f, 0.0f, 0.0f, 0.0f};
+      XrPosef aim;
+      aim.position = To(ray.origin);
+      aim.orientation = Unit(q);
+      reach.tip = PoseOf(aim);
+    }
+  }
   body->screen = PoseOf(s.screenPose);
   body->screenSize[0] = s.screenWidth;
   body->screenSize[1] = s.screenHeight;

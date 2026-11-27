@@ -78,6 +78,7 @@ add_executable(sketchbook
   src/editor_frame.cpp
   src/editor_mixed.cpp
   src/edit.cpp
+  src/smooth.cpp
   src/app_cut.cpp
   src/capture.cpp
   src/touch.cpp

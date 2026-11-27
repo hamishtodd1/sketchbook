@@ -20,6 +20,20 @@ constexpr double      kFrame = 1.0 / 60.0;
 
 // ------------------------------------------------------------------ keys
 
+double Level(const Track* track, double at) {
+  if (track == nullptr || track->keys.empty()) return 0.0;
+  const std::vector<Key>& keys = track->keys;
+  const auto value = [](const Key& key) { return key.value.empty() ? 0.0 : static_cast<double>(key.value[0]); };
+  if (at <= keys.front().at) return value(keys.front());
+  if (at >= keys.back().at) return value(keys.back());
+  for (std::size_t k = 1; k < keys.size(); ++k) {
+    if (keys[k].at < at) continue;
+    const double s = (at - keys[k - 1].at) / std::max(keys[k].at - keys[k - 1].at, 1e-9);
+    return value(keys[k - 1]) + (value(keys[k]) - value(keys[k - 1])) * s;
+  }
+  return value(keys.back());
+}
+
 std::vector<float> Evaluate(const Track& track, double at, const std::vector<float>& recorded,
                             unsigned proportional) {
   const std::vector<Key>& keys = track.keys;

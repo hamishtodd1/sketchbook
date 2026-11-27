@@ -470,6 +470,7 @@ std::string FunctionUniforms() {
          "uniform vec3 sbCamRight;\n"
          "uniform vec3 sbCamUp;\n"
          "uniform vec3 sbCamAhead;\n"
+         "uniform float sbHubZ;\n"
          "uniform float sbLift;\n"
          "uniform float sbPixel;\n"
          "uniform vec2 sbAt;\n";
@@ -607,7 +608,7 @@ std::string FunctionHelpers(bool paintReal, bool paintColour, bool paintComplex,
     // is handed over whole -- the window's, or a headset eye's -- as the eye
     // and the rays through the film's right edge, top edge and middle.
     out +=
-        "vec3 sbHub() { vec2 mid = sbMid(); return vec3(mid.x, mid.y, 0.0); }\n"
+        "vec3 sbHub() { vec2 mid = sbMid(); return vec3(mid.x, mid.y, sbHubZ); }\n"
         "void sbVolumeCamera(vec2 film, out vec3 o, out vec3 d) {\n"
         "  o = sbCamAt;\n"
         "  d = normalize(film.x * sbCamRight + film.y * sbCamUp + sbCamAhead);\n"

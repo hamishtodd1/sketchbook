@@ -672,6 +672,26 @@ The layout at the zoom is only drawn.
 switches; `addsound:`, `sound:`, `gain:` the sounds. `--dev-keys` has `newbox:a|b` (`_` for a
   space), `drop` (the dev box removed; nothing after it runs), `pan:dx,dy` and `zoom:factor,seconds`, to
   make recordings with those in them.
+- **Smoothing** (`smooth.*`, raylib-free; `Editor::HandleSmoothing`,
+  `SmoothingAt`): `Smoother::Build` walks the recording once when it opens --
+  the canvas's lines as its changes make them, and the view written as four
+  lines of its own (`ViewLines`: the camera with the zoom's logarithm, the
+  pointer, each hand's reach, numbers as `%e` so all count) -- and finds every
+  *run*: a line changing in nothing but its numbers (`#` in place of each, the
+  same shape), from the frame before it moved to its last change, ending after
+  0.4 s still or when lines come or go. A number is smoothed only if one of its
+  values had a point or an exponent. Shown, each run a frame is in has its
+  numbers put back as a Gaussian of `sigma` seconds over the run (each value
+  weighted by how long it lasted, at most 0.1 s), less what that moved the
+  first and last values by, shared out linearly -- so a run starts and ends
+  where it did. Written with the most decimals the run had. `sigma` is
+  `edit::Level` of the `smooth` key track (straight between keys, held beyond,
+  0 to `kMostSmoothing`, 1 s), drawn and edited in its own lane under the keys.
+  The editor's own canvas is never changed: `Show` hands the app a smoothed
+  copy, and smooths the view (and mixed reality's body, and both ends of a
+  cut) the same way. A volume's turn is normalised when read, a smoothed one
+  being a little short. Checked once by running it over a recording of a
+  jittery pan outside the app.
 - **Not yet recorded**: conversations (an undo step holds them by reference),
   what a video was showing, and anything drawn from the real pointer rather than
   `hover`.
@@ -1409,10 +1429,13 @@ shown. The canvas file records each window's points.
   looked at by drawing it in a throwaway raylib window; nothing in the app shows
   it without a headset.
 - **Recording**: `App::RecordedView` takes `Session::Snapshot` (the head, the
-  right hand's 26 joints as tracked, the screen and its size) into
-  `recording::View::body`, written as a `v` line after the frame's `f` line --
-  seven numbers a pose, `%.5g` -- and read back onto that frame. Every frame in
-  VR differs, so every frame is written.
+  screen and its size, and each side's `xr::Reach` -- a hand's index and middle
+  tips, or a controller's aim turned so its -z is the laser, and the two
+  buttons) into `recording::View::body`, written as a `w` line after the
+  frame's `f` line -- seven numbers a pose, `%.5g`, then per side its kind and
+  its poses and a flags number -- and read back onto that frame. An older `v`
+  line (the right hand's 26 joints) is read for its index and middle tips.
+  Every frame in VR differs, so every frame is written.
 - **Matching the camera** (`calibrate.*`, raylib-free): a direct linear
   transform from the pairs (each side normalised about its middle first), taken
   apart into a camera from the bottom row up; then Levenberg-Marquardt over seven
@@ -1662,7 +1685,7 @@ handles sit inside the rim's grab band and clear of the transport.
 | `types/` | a supported type: `Clifford.*`, `Color.*`, `Complex.*`, `RealFunction.*`, `RealViz.*` (number line), `RealFunctionViz.*` (plot), `examples.h` |
 | `spacedw.*` | the space and spacetime windows |
 | `colordw.*` | the colour window: picker, cube, cylinder |
-| `shaderwindow.*`, `surfacedw.*`, `volumedw.*`, `turn.h` | pictures, surfaces, volumes (and which way a volume faces) |
+| `shaderwindow.*`, `surfacedw.*`, `volumedw.*`, `turn.h` | pictures, surfaces, volumes (and which way a volume faces). A volume's middle is its function's `vec3` argument (`VolumePanel::PointOf`/`CentreOf`; `Kind::Point` with three components, a `uniform vec3`, starting at the origin), handed to the shader as `sbMid` and `sbHubZ`; the eye moves with it, so `Pan` (a left-drag: the pointer's pixels at the middle's depth, along the eye's right and up, the other way) leaves the edges where they are. The sphere is three great circles of 8% of the half-width; the Recentre button shows within 7 px of a projected edge and lingers 1.5 s. `volpan:dx,dy` in `--dev-keys` pans the first one |
 | `media.*`, `video.*` | pictures and video as windows; the ffmpeg pipe |
 | `glslops.*` | the operator rewrite and the built-in overloads |
 | `compiler.*` | reading a driver's log |
@@ -1683,3 +1706,4 @@ handles sit inside the rim's grab band and clear of the transport.
 | `prompt.*`, `app_tools.cpp` | what Claude is told and the tools it has; the tools carried out |
 | `crash_win32.cpp` | where a crash happened, on stderr |
 | `objfile.*` | reading a model a viz names |
+| `smooth.*` | smoothing a recording's motions when it is edited (raylib-free) |

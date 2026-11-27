@@ -190,15 +190,19 @@ void CameraMatch::Draw(FontStore& fonts, const xr::Session& session) const {
     DrawRing(mark, 5.0f, 7.5f, 0.0f, 360.0f, 24, kAccent);
   }
 
-  // The check: the hand's joints where the match says they are, on the live
-  // picture.
+  // The check: each fingertip the headset has (a controller's tip), where the
+  // match says it is, on the live picture.
   xr::Body body;
   session.Snapshot(&body);
-  if (solved_ && phase_ != Phase::Marking && body.hand) {
-    for (const xr::Pose& joint : body.joints) {
-      const double room[3] = {joint.position[0], joint.position[1], joint.position[2]};
-      double       u = 0.0, v = 0.0;
-      if (camera_.Project(room, &u, &v)) DrawCircleV(place(u, v), 4.0f, {255, 214, 64, 230});
+  if (solved_ && phase_ != Phase::Marking) {
+    for (const xr::Reach& reach : body.hands) {
+      if (reach.kind == 0) continue;
+      for (const xr::Pose* point : {&reach.tip, &reach.middle}) {
+        if (point == &reach.middle && reach.kind != 1) continue;
+        const double room[3] = {point->position[0], point->position[1], point->position[2]};
+        double       u = 0.0, v = 0.0;
+        if (camera_.Project(room, &u, &v)) DrawCircleV(place(u, v), 5.0f, {255, 214, 64, 230});
+      }
     }
   }
 

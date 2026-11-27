@@ -24,15 +24,23 @@ struct Pose {
   float orientation[4] = {0.0f, 0.0f, 0.0f, 1.0f};
 };
 
+// **What of a hand or a controller the pointing used** this frame -- and no
+// more: never enough to draw a hand, which a recording is never to show.
+struct Reach {
+  int  kind = 0;          // 0 not tracked, 1 a hand, 2 a controller
+  Pose tip;               // a hand's index fingertip; a controller's aim (its laser leaves along -z)
+  Pose middle;            // a hand's middle fingertip
+  bool pinched = false;   // the index finger on the thumb, or the trigger
+  bool side = false;      // the middle finger on the thumb, or the side button
+};
+
 // Where you are this frame, for a recording to keep: the head (between the
-// eyes, looking down its -z), the right hand's joints in OpenXR's order (wrist
-// is 1, the index tip 10), and where the screen stands. All in the room.
-inline constexpr int kJoints = 26;
+// eyes, looking down its -z), each hand's reach (left, right), and where the
+// screen stands. All in the room.
 struct Body {
   bool  head = false;
   Pose  headPose;
-  bool  hand = false;
-  Pose  joints[kJoints];
+  Reach hands[2];
   Pose  screen;
   float screenSize[2] = {0.0f, 0.0f};   // metres
 };

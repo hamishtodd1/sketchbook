@@ -110,13 +110,14 @@ Vector3 OnScreen(const xr::Body& body, Vector2 pixel, int width, int height) {
                                Vector3Scale(Turn(body.screen, {0.0f, 1.0f, 0.0f}), y)));
 }
 
-// Where the laser from the index finger meets the screen's plane, and whether
-// that is on the screen. False if it points away.
+// Where the right controller's laser meets the screen's plane, and whether that
+// is on the screen. False if there is none -- a hand has no laser -- or it
+// points away.
 bool Laser(const xr::Body& body, Vector3* from, Vector3* to, bool* onScreen) {
-  if (!body.hand) return false;
-  *from = At(body.joints[10].position);   // XR_HAND_JOINT_INDEX_TIP_EXT
-  const Vector3 knuckle = At(body.joints[7].position);   // ..._INDEX_PROXIMAL_EXT
-  const Vector3 along = Vector3Normalize(Vector3Subtract(*from, knuckle));
+  const xr::Reach& right = body.hands[1];
+  if (right.kind != 2) return false;
+  *from = At(right.tip.position);
+  const Vector3 along = Vector3Normalize(Turn(right.tip, {0.0f, 0.0f, -1.0f}));
   const Vector3 centre = At(body.screen.position);
   const Vector3 normal = Turn(body.screen, {0.0f, 0.0f, 1.0f});
   const float   facing = Vector3DotProduct(along, normal);
@@ -300,7 +301,11 @@ void Editor::ComposeMixed(App& app, Target& target, bool waitForFace) {
   }
   xr::Body  body;
   const int frame = recording_.FrameAt(source);
-  if (recording_.FrameCount() > 0) body = recording_.FrameRecord(std::max(frame, 0)).view.body;
+  if (recording_.FrameCount() > 0) {
+    body = smoother_.View(recording_.FrameRecord(std::max(frame, 0)).view, std::max(frame, 0),
+                          SmoothingAt(source))
+               .body;
+  }
 
   // The screen: the canvas as the headset showed it, at the window's size --
   // twice, over black and over white, for its background to be taken away.

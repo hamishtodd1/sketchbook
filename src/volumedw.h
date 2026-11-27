@@ -50,7 +50,8 @@ struct VolumeView {
   // The cube on show; which way it faces (turn.h), the same turn whether it is
   // seen in its window or standing in the room in VR; and how far off the
   // window's eye is, in units of the cube's half-width, straight out of the
-  // page.
+  // page. Its middle is the function's argument, a point of space -- `centre`
+  // only for a function whose argument is not one.
   Vector2    centre{0.0f, 0.0f};
   float      span = 2.4f;
   turn::Q    turn = turn::FromYawPitch(0.7f, 0.5f);
@@ -98,7 +99,19 @@ class VolumePanel : public Flanking, public Resizable {
   void DrawSolid(std::size_t index, Rectangle rect, const float origin[3], const float right[3],
                  const float up[3], const float ahead[3]) const;
 
-  bool Orbiting() const { return orbiting_; }
+  // **The argument is the cube's middle**: panning the cloud moves it. A small
+  // wireframe sphere marks it while it is pointed at -- there or in the box --
+  // or panned. Lit from the box; lighting the box.
+  void SetLit(std::vector<ActiveValue> lit) { lit_ = std::move(lit); }
+  void ActiveVariables(const Viewport& viewport, FontStore& fonts,
+                       std::vector<ActiveValue>* out) const;
+  bool MarkerFor(const CodeBlock* block, const std::string& name, const Viewport& viewport,
+                 FontStore& fonts, Vector2* at) const;
+
+  bool Orbiting() const { return orbiting_ || panning_; }
+  // Dev: the first one panned by `delta` pixels, and left showing its marker
+  // as if still held.
+  void DevPan(Vector2 delta, const Viewport& viewport, FontStore& fonts);
   bool Dragging() const { return dragging_; }
   bool Carrying() const { return dragging_ && dragMoved_; }
 
@@ -120,7 +133,13 @@ class VolumePanel : public Flanking, public Resizable {
 
   // --- persistence --------------------------------------------------------
   const std::vector<VolumeView>& Views() const { return views_; }
-  void Clear() { views_.clear(); gone_.Clear(); dragging_ = false; orbiting_ = false; }
+  void Clear() {
+    views_.clear();
+    gone_.Clear();
+    dragging_ = false;
+    orbiting_ = false;
+    panning_ = false;
+  }
   void Adopt(std::vector<VolumeView> views) { views_ = std::move(views); }
 
   // The grip (grip.h).
@@ -142,6 +161,14 @@ class VolumePanel : public Flanking, public Resizable {
 
  private:
   Rectangle RectFor(std::size_t index, const Viewport& viewport, FontStore& fonts) const;
+  // The function's argument, if it is a point of space; and the cube's middle.
+  const mathprogram::Variable* PointOf(const VolumeView& view) const;
+  Vector3 CentreOf(const VolumeView& view) const;
+  // Where the marker is pointed at, and the button that puts it all back.
+  bool SphereHovered(std::size_t index, Rectangle rect, float zoom) const;
+  void Recentre(std::size_t index);
+  // The cube's middle moved by a pointer's `delta`, in the plane facing the eye.
+  void Pan(std::size_t index, Vector2 delta, const Viewport& viewport, FontStore& fonts);
 
   std::vector<VolumeView>      views_;
   Remembered<VolumeView> gone_;   // taken away for now (remembered.h)
@@ -155,7 +182,14 @@ class VolumePanel : public Flanking, public Resizable {
 
   bool        orbiting_ = false;
   std::size_t orbitView_ = 0;
+  bool        panning_ = false;
+  std::size_t panView_ = 0;
   bool        standing_ = false;
+  // The recentre button shows near the cube's edges, and lingers long enough
+  // to be reached.
+  std::size_t recentreView_ = 0;
+  double      recentreUntil_ = -1.0;
+  std::vector<ActiveValue> lit_;
 };
 
 }  // namespace sb

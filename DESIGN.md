@@ -382,7 +382,9 @@ moves them all. A `vec2` argument is not a knob but a point on the
 function's Plane window, to drag: **a loupe**, a square of the five by five pixels
 of the picture around it, magnified, with lines between them, so it can be put on
 the pixel you mean -- the middle one is the point's. Its x and y show beside it
-while the pointer is on it. (Feeding a function still shows what it does with every
+while the pointer is on it. **A `vec3` argument is the middle of its volume's
+cube**: it starts at the origin, where the volume always opened, and panning the
+cloud moves it. (Feeding a function still shows what it does with every
 input.) **With no caret, a value inside a function shows what it was when the
 function returned** -- or nothing until the caret is in it, with *Values inside
 functions without a caret* unticked in the Escape menu.
@@ -604,6 +606,15 @@ conjugate.
   map seen from above. The eye never goes below the plane.
 - **A volume starts turned**, since a volume seen square is a wash with no depth.
   Its cube is drawn, so you can tell how big it is and which way it faces.
+  **The right button turns it, as every window that turns does; the left pans
+  the cloud** within the cube, in the plane you are looking at. The cube stays
+  put -- it says which way the cloud faces, not where it is -- and what moves
+  is the function's argument, the cube's middle. **A small wireframe sphere
+  marks that middle** while the argument is pointed at (there or in the box) or
+  the cloud is being panned; the wheel zooms about it, so zooming never moves
+  it. **Near the cube's edges a Recentre button comes up** and stays long enough
+  to reach: it puts the argument back at the origin, and the turn and the zoom
+  back to how the window opened.
 - **Dragging right turns the right-hand side towards you**, in every window that
   turns, like a hand on a globe.
 
@@ -1205,6 +1216,13 @@ and render at a size nobody was looking at.
   blocks: it is laid against the finished video, so taking a piece out does not
   move it or cut it. Each is moved, trimmed and made louder or quieter on its
   own timeline, and mixed over the microphone.
+- **What the hands did can be smoothed**: every motion in the recording -- a
+  knob dragged, a window carried, a volume's cloud panned or turned, the camera,
+  the pointer, a controller's aim or a fingertip -- keeps its start and its end
+  and is smoothed in between. How much is a timeline of its own under the keys:
+  a line through points, dragged up for smoother (up to a second's worth) and
+  down for as recorded, so a shaky stretch can be smoothed and a deliberate one
+  left alone. Not the head: that is where the viewer stands, not something done.
 - **Claude is not asked again**: a replay uses the replies the recording got.
 - **The output is an MP4, 1080p60.**
 - **Streaming is not a feature.** Twitch or Zoom capture the app's window like any
@@ -1327,7 +1345,10 @@ seen from where the phone was --
   size -- **its boxes and windows alone, the canvas's background taken away**,
   so you are seen between them, as if they were written on glass; from behind
   they read the right way round, not as a mirror;
-- **the laser** from the finger;
+- **the laser** from the right controller. **The hands are never shown**: a
+  recording keeps only what the pointing used -- each index and middle
+  fingertip, which way it faces, and whether either is pinching -- or a
+  controller's aim and buttons;
 - **eyes on the headset**, in the video only: cartoon eyes with eyelids on its
   front, until a 3D scan of a face can stand in. They look at whichever of the
   camera, the laser's dot, the caret and the middle of each box is nearest the

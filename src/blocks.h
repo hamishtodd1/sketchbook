@@ -475,7 +475,8 @@ class CodeBlock {
   // the right edge, the top edge and the middle of `rect` relative to it, in
   // the function's axes -- so that a headset's eye can be handed over the same
   // way as the window's.
-  void DrawVolumeInto(Rectangle rect, Vector2 centre, float span, const float eye[3],
+  // `centre` is the cube's middle, in the function's axes.
+  void DrawVolumeInto(Rectangle rect, const float centre[3], float span, const float eye[3],
                       const float right[3], const float up[3], const float ahead[3]) const;
 
   // --- the live program ---------------------------------------------------
@@ -1004,7 +1005,7 @@ class CodeBlock {
   int                                   thickLoc_ = -1;
   int                                   orbitLoc_ = -1;
   int                                   camAtLoc_ = -1, camRightLoc_ = -1, camUpLoc_ = -1,
-                                        camAheadLoc_ = -1;
+                                        camAheadLoc_ = -1, hubZLoc_ = -1;
   int                                   liftLoc_ = -1;
   RenderTexture2D                       probeTarget_{};
   bool                                  haveProbeTarget_ = false;

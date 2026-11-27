@@ -1286,6 +1286,13 @@ void App::DevKeysStep() {
       const Vector2 c = viewport_.Centre();
       viewport_.GlideTo({c.x + dx, c.y + dy}, viewport_.Zoom(), 0.4f);
     }
+    // Dev: the first volume's cloud panned by (dx, dy) pixels, as a left-drag
+    // would, its marker left showing.
+    else if (key.rfind("volpan:", 0) == 0) {
+      float dx = 0.0f, dy = 0.0f;
+      std::sscanf(key.c_str() + 7, "%f,%f", &dx, &dy);
+      volumes_.DevPan({dx, dy}, viewport_, fonts_);
+    }
     // Dev: the camera glides to `factor` times the zoom it has, over `seconds`.
     else if (key.rfind("zoom:", 0) == 0) {
       float factor = 1.0f, seconds = 0.4f;
@@ -2853,6 +2860,7 @@ void App::Update() {
     shaders_.ActiveVariables(viewport_, fonts_, &active);
     colours_.ActiveVariables(viewport_, fonts_, &active);
     spaces_.ActiveVariables(viewport_, fonts_, &active);
+    volumes_.ActiveVariables(viewport_, fonts_, &active);
   }
 
   // Taking hold of a name in the text is the same statement as taking hold of
@@ -2874,7 +2882,8 @@ void App::Update() {
     if (axes_.MarkerFor(block, name, viewport_, fonts_, &at) ||
         plots_.MarkerFor(block, name, viewport_, fonts_, &at) ||
         colours_.MarkerFor(block, name, viewport_, fonts_, &at) ||
-        spaces_.MarkerFor(block, name, viewport_, fonts_, &at)) {
+        spaces_.MarkerFor(block, name, viewport_, fonts_, &at) ||
+        volumes_.MarkerFor(block, name, viewport_, fonts_, &at)) {
       active.push_back({block, name, at});
     }
   };
@@ -2927,6 +2936,7 @@ void App::Update() {
   plots_.SetLit(active_);
   colours_.SetLit(active_);
   spaces_.SetLit(active_);
+  volumes_.SetLit(active_);
 
   for (const std::unique_ptr<CodeBlock>& block : codeBlocks_) {
     std::vector<ActiveValue> mine;
@@ -4005,7 +4015,7 @@ bool App::ReadCanvas(std::istream& file, const std::string& path, bool restoring
     view.worldPos = loaded.worldPos;
     view.centre = loaded.centre;
     view.span = loaded.span;
-    view.turn = loaded.turn;
+    view.turn = turn::Normalised(loaded.turn);   // a smoothed one is a little short
     view.distance = loaded.orbit.z;
     volumeOut.push_back(view);
   }

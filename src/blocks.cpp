@@ -971,14 +971,15 @@ void CodeBlock::DrawSurfaceInto(Rectangle rect, Vector2 centre, float span,
   DrawFunctionInto(rect, SurfaceFunction(), 3, centre, span, orbit);
 }
 
-void CodeBlock::DrawVolumeInto(Rectangle rect, Vector2 centre, float span, const float eye[3],
-                               const float right[3], const float up[3],
+void CodeBlock::DrawVolumeInto(Rectangle rect, const float centre[3], float span,
+                               const float eye[3], const float right[3], const float up[3],
                                const float ahead[3]) const {
   if (camAtLoc_ >= 0) SetShaderValue(shader_, camAtLoc_, eye, SHADER_UNIFORM_VEC3);
   if (camRightLoc_ >= 0) SetShaderValue(shader_, camRightLoc_, right, SHADER_UNIFORM_VEC3);
   if (camUpLoc_ >= 0) SetShaderValue(shader_, camUpLoc_, up, SHADER_UNIFORM_VEC3);
   if (camAheadLoc_ >= 0) SetShaderValue(shader_, camAheadLoc_, ahead, SHADER_UNIFORM_VEC3);
-  DrawFunctionInto(rect, VolumeFunction(), 4, centre, span, {0.0f, 0.0f, 0.0f});
+  if (hubZLoc_ >= 0) SetShaderValue(shader_, hubZLoc_, &centre[2], SHADER_UNIFORM_FLOAT);
+  DrawFunctionInto(rect, VolumeFunction(), 4, {centre[0], centre[1]}, span, {0.0f, 0.0f, 0.0f});
 }
 
 std::vector<Rectangle> CodeBlock::MentionRects(std::size_t rowIndex, const std::string& name,
@@ -2140,10 +2141,11 @@ std::vector<std::pair<std::string, float>> CodeBlock::KnobValues() const {
       out.emplace_back(variable.name + ".g", rgb[1]);
       out.emplace_back(variable.name + ".b", rgb[2]);
     } else if (variable.kind == mathprogram::Kind::Point && !variable.literals.empty() &&
-               variable.literals.front().components.size() == 2) {
-      const std::vector<float>& xy = variable.literals.front().components;
-      out.emplace_back(variable.name + ".x", xy[0]);
-      out.emplace_back(variable.name + ".y", xy[1]);
+               (variable.literals.front().components.size() == 2 ||
+                variable.literals.front().components.size() == 3)) {
+      const std::vector<float>& xyz = variable.literals.front().components;
+      const char* const         axes[] = {".x", ".y", ".z"};
+      for (std::size_t k = 0; k < xyz.size(); ++k) out.emplace_back(variable.name + axes[k], xyz[k]);
     } else if (variable.kind == mathprogram::Kind::Multivector && !variable.literals.empty() &&
                variable.literals.front().array) {
       const std::vector<float>&       parts = variable.literals.front().components;
@@ -3258,6 +3260,7 @@ void CodeBlock::CompileShader() {
     camRightLoc_ = GetShaderLocation(shader_, "sbCamRight");
     camUpLoc_ = GetShaderLocation(shader_, "sbCamUp");
     camAheadLoc_ = GetShaderLocation(shader_, "sbCamAhead");
+    hubZLoc_ = GetShaderLocation(shader_, "sbHubZ");
     liftLoc_ = GetShaderLocation(shader_, "sbLift");
     atLoc_ = GetShaderLocation(shader_, "sbAt");
     pixelLoc_ = GetShaderLocation(shader_, "sbPixel");

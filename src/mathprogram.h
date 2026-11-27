@@ -31,7 +31,8 @@ enum class Kind {
   Multivector,  // an element of a Clifford algebra: Bi, Even, ...
   Color,        // a vec3 that is a colour: three numbers, one knob
   Bool,         // a bool: a checkbox beside it, and `value` is 0 or 1
-  Point,        // a vec2 argument: a dot on its function's Plane, two numbers behind a vec2
+  Point,        // a vec2 or vec3 argument: a dot on its function's Plane, or the middle of
+                // its volume's cube; two or three numbers behind one uniform
 };
 
 // One literal assignment to a variable, and the uniform standing behind it.
