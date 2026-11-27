@@ -362,7 +362,9 @@ inline constexpr Color kBoxIdle     = { 255, 255, 255, 255 };
 inline constexpr Color kBoxBorder   = { 176, 176, 182, 255 };
 
 // ------------------------------------------------------------------- zoom
-inline constexpr float kMinZoom = 0.05f;
-inline constexpr float kMaxZoom = 40.0f;
+// How far the canvas zooms either way: out until a line of type is a couple of
+// pixels, in until it is over a hundred -- not so far that you are lost.
+inline constexpr float kMinZoom = 0.1f;
+inline constexpr float kMaxZoom = 8.0f;
 
 }  // namespace sb

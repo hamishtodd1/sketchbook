@@ -10,6 +10,9 @@ fits it.
 
 ## Desktop only -- about five minutes
 
+- **The way back.** Pan right off everything: a blue arrow at the window's edge
+  should point at the nearest thing, and following it gets you back. Zoom all
+  the way out and in: it stops at a tenth and at eight times.
 - **A derived value's marker does nothing when pressed.** On a number line, press
   `c` in `c := a + b`: nothing should happen, and no new `float` line should appear.
 - **A new marker gets a name nobody has.** With another box defining `a`, press a
@@ -37,15 +40,36 @@ fits it.
 - **The keys are Ctrl+Shift+2 and Ctrl+Shift+3** now, without Alt.
 - **The screen's new place**: 4 cm further away, its top 2 cm above the eyes,
   its bottom where it was.
-- **Zoom on a number line.** Both side buttons with the laser starting on a
-  number line: the line's scale changes about its middle, not the canvas's.
-- **The smiley after a recentre.** Put the camera with Ctrl+Shift+3, then
-  recentre with the system button: the smiley should stay on the webcam.
+- **Zoom by the hands' distance.** Both side buttons held, pull the controllers
+  apart: the canvas zooms in about where the right laser is; together, out.
+  With the laser on a number line, the line's scale changes instead. With
+  hands (the tickbox), both middle fingers on their thumbs, about the spot
+  straight in from the right hand.
+- **The smiley after a recentre.** No smiley when VR starts. Put the camera
+  with Ctrl+Shift+3, then recentre with the system button: the smiley should
+  stay on the webcam.
+- **Back to panning after a zoom.** Hold the right side button and pan, add the
+  left side button and zoom, let the left go: panning again. The same on a
+  number line: its scroll, then its zoom, then its scroll.
 - **The smaller smiley.** 60% of the size it was; the hole is about three
   quarters, since part of it is so each eye sees the whole face. Is it too
   big a hole?
-- *Hands, when you feel like it*: pinching worked but "wasn't great" -- what was
-  wrong with it?
+- **Hands at the board.** With hand tracking on in the Quest's settings, put
+  the controllers down for a few seconds, till it switches to hands: a grey
+  stand-in of each hand should show. Raise a hand to the board:
+  from about 3.5 cm the fingers' shadows show, and from 2.5 cm the arrow follows
+  the index tip (hover effects should show). Index to thumb clicks, middle to
+  thumb is the right button; does the arrow stay put as you pinch? Either hand.
+  Too dark, too soft, too late? Then pick the controllers up again: they
+  should take over by themselves.
+- **A hand sinks into the board**: push a fingertip through it and it should
+  disappear behind it.
+- **The pinch rod**: a thin white rod from the thumb tip to the nearer of the
+  index and middle tips, with an orange tick; bring the tip to the tick and it
+  should turn blue and count. Does the tick sit where a pinch feels made?
+- **Moving the canvas from anywhere**: the middle-finger pinch, or a
+  controller's side button, held well away from the board, then move: the
+  canvas pans.
 
 ## The headset and the webcam: mixed reality -- half an hour
 
@@ -62,7 +86,6 @@ fits it.
 
 ## Known, and left for now
 
-- Hand tracking is usable but not good.
 - Virtual Desktop's recentring moves the room, and the camera *match* (for
   mixed reality) is not carried with it, as the smiley's spot is: match the
   camera after the last recentre.

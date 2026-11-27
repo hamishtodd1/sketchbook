@@ -5,9 +5,9 @@
 //     see it -- the runtime composites it, and the app never sees a pixel;
 //   - the screen, a quad layer holding a copy of the window's frame, standing
 //     where Recentre put it;
-//   - a projection layer per eye with nothing in it but the smiley where the
-//     camera is, the laser, and the dot where it meets the screen --
-//     transparent everywhere else.
+//   - a projection layer per eye with nothing in it but the hands' shadows on
+//     the screen, the volumes standing in front of it, the smiley where the
+//     camera is, the controllers and the laser -- transparent everywhere else.
 // The screen is a quad layer rather than something drawn into the eyes so the
 // compositor samples it once, at the headset's own resolution: text stays as
 // sharp as the headset can show it.
@@ -217,17 +217,52 @@ layout(location = 0) in vec3 position;
 layout(location = 1) in vec2 local;
 uniform mat4 viewProjection;
 out vec2 across;
+out vec3 world;
 void main() {
   across = local;
+  world = position;
   gl_Position = viewProjection * vec4(position, 1.0);
 }
 )";
 const char* kLaserFragment = R"(#version 330
 in vec2 across;
+in vec3 world;
 uniform vec4 colour;
-uniform float disk;   // 0 for the beam, 1 for the dot, 2 for a ripple's ring
+uniform float disk;   // 0 for the beam, 1 for the dot, 2 for a ripple's ring, 3 for a shadow
+// A shadow: `across` is the board's own metres from its middle; a finger's
+// segment from segment.xy to segment.zw, its radius and its blur; the board's
+// half width and height, beyond which there is nothing to fall on.
+uniform vec4 segment;
+uniform vec2 shade;
+uniform vec2 board;
+// `sink` 1: hidden where the board is between the eye and it -- a hand sunk
+// into the board. The board's middle and its axes, in the room.
+uniform float sink;
+uniform vec3 eyeAt, boardAt, boardRight, boardUp, boardOut;
 out vec4 fragColor;
+float Sunk() {
+  float depth = dot(world - boardAt, boardOut);   // out from the board
+  float eyeDepth = dot(eyeAt - boardAt, boardOut);
+  vec3 meet = eyeAt + (world - eyeAt) * (eyeDepth / max(eyeDepth - depth, 1e-6));
+  vec2 out2 = abs(vec2(dot(meet - boardAt, boardRight), dot(meet - boardAt, boardUp))) - board;
+  float e = max(out2.x, out2.y);
+  float inside = clamp(-e / max(fwidth(e), 1e-6), 0.0, 1.0);
+  float behind = clamp(-depth / max(fwidth(depth), 1e-6), 0.0, 1.0);
+  return inside * behind;
+}
 void main() {
+  if (disk > 2.5) {
+    vec2 ab = segment.zw - segment.xy;
+    float h = clamp(dot(across - segment.xy, ab) / max(dot(ab, ab), 1e-10), 0.0, 1.0);
+    float d = length(across - segment.xy - ab * h);
+    float soft = max(shade.y, fwidth(d));
+    float a = colour.a * (1.0 - smoothstep(shade.x - soft, shade.x + soft, d));
+    vec2 out2 = abs(across) - board;
+    float e = max(out2.x, out2.y);
+    a *= clamp(-e / max(fwidth(e), 1e-6), 0.0, 1.0);
+    fragColor = vec4(colour.rgb * a, a);
+    return;
+  }
   // The beam's edge is across it; the dot's is round. `across.y` runs along
   // the beam, which fades towards its far end.
   float r = length(across);
@@ -235,6 +270,7 @@ void main() {
   float coverage = clamp((1.0 - d) / max(fwidth(d), 1e-4), 0.0, 1.0);
   float fade = disk > 0.5 ? 1.0 : mix(1.0, 0.35, across.y);
   float a = colour.a * coverage * fade;
+  if (sink > 0.5) a *= 1.0 - Sunk();
   fragColor = vec4(colour.rgb * a, a);
 }
 )";
@@ -331,13 +367,29 @@ constexpr float kScreenTall = 0.44f;
 // How the laser is sized, in metres.
 constexpr float kBeamHalfWidth = 0.0012f;
 constexpr float kBeamReach = 2.0f;       // when it meets nothing
-// Touching the board: how near is on it, and from how far it starts to be.
 // A controller's stand-in: how long back from the laser's start, and how thick.
 constexpr float kGripLength = 0.10f;
 constexpr float kGripRadius = 0.018f;
 // How quickly a held solid follows the hand's turn: a little slower than the
 // laser, since a turn magnifies a tremble across the whole cube.
 constexpr float kTurnSmoothing = 0.07f;
+// **A hand at the board**, in metres out from it: an index or middle fingertip
+// this near is pointing, until it is this far again; and behind the board,
+// this far is still at it.
+constexpr float kHoverOn = 0.025f;
+constexpr float kHoverOff = 0.035f;
+constexpr float kHoverBehind = 0.05f;
+// A finger and the thumb this close are about to pinch: the pointer holds
+// still from here until the pinch is made, so closing them does not move it.
+constexpr float kPinchSteady = 0.03f;
+// Its fingers' shadows, straight in on the board: showing from where it starts
+// to point, full once it does; each segment's fading out to this depth, at
+// most this dark, and blurred by this much of its depth.
+constexpr float kShadowFrom = kHoverOff;
+constexpr float kShadowFade = 0.07f;
+constexpr float kShadowDark = 0.5f;
+constexpr float kShadowBlur = 0.3f;
+// Touching the board: how near is on it, and from how far it starts to be.
 constexpr float kTouchNear = 0.03f;
 constexpr float kTouchFar = 0.08f;
 // And touching it, which makes a ripple: from this near (or through it), until
@@ -444,21 +496,26 @@ struct Session::State {
   XrSwapchain                     key = XR_NULL_HANDLE;
   std::vector<XrSwapchainImageOpenGLKHR> keyImages;
 
-  // The right hand, if the runtime tracks hands.
+  // The hands, if the runtime tracks them: each one's joints as tracked this
+  // frame -- the right's for a recording too -- and how strongly its fingers'
+  // shadows show.
   PFN_xrCreateHandTrackerEXT  createHandTracker = nullptr;
   PFN_xrDestroyHandTrackerEXT destroyHandTracker = nullptr;
   PFN_xrLocateHandJointsEXT   locateHandJoints = nullptr;
-  XrHandTrackerEXT            hand = XR_NULL_HANDLE;
+  struct Hand {
+    XrHandTrackerEXT       tracker = XR_NULL_HANDLE;
+    XrHandJointLocationEXT joints[XR_HAND_JOINT_COUNT_EXT] = {};
+    bool                   known = false;
+    int                    state = -1;   // DIAG-HAND
+    float                  shadow = 0.0f;
+  };
+  Hand hand[2];   // left, right
 
   // Where the camera filming you is, and the smiley there.
   bool         cameraKnown = false;
   V3           camera;
   V3           fingertip;   // as tracked this frame, for putting the camera there
   bool         fingertipKnown = false;
-  // The whole hand as tracked this frame, for a recording.
-  XrHandJointLocationEXT joints[XR_HAND_JOINT_COUNT_EXT] = {};
-  bool                   handKnown = false;
-  int                    handState = -1;   // DIAG-HAND
   std::mt19937 random{std::random_device{}()};
   Twitch       mouth, brows;
   double       lastTime = -1.0;
@@ -467,11 +524,12 @@ struct Session::State {
   bool  holed = false;
   float holeX = 0.0f, holeY = 0.0f, holeRadius = 0.0f;
 
-  // **Both controllers point**, each with a laser of its own; the right hand's
-  // index finger, while it is tracked, is the right one. There is one pointer:
-  // whichever had a button pressed last holds it, and the other's laser is
-  // drawn fainter. The trigger (or the pinch) is the left button, the side
-  // button the right, and both side buttons at once are a pinch-to-zoom.
+  // **The controllers and the hands**: the right controller has a laser, the
+  // left points only on the board, and a hand only at it. There is one
+  // pointer: whichever had a button pressed last holds it, or a hand that has
+  // just come to the board. The trigger (or a pinch) is the left button, the
+  // side button (or the middle finger's pinch) the right, and both side
+  // buttons at once are a zoom.
   XrActionSet controls = XR_NULL_HANDLE;
   XrAction    aimAction = XR_NULL_HANDLE;
   XrAction    triggerAction = XR_NULL_HANDLE;
@@ -500,6 +558,8 @@ struct Session::State {
     bool dot = false;
     bool beam = true;       // drawn as a laser, rather than only as its dot
     bool contact = false;   // touching the board
+    bool hovering = false;  // a hand at the board
+    bool meets = false;     // `x` and `y` are where it meets the board's plane this frame
     // Which way the hand faces, smoothed as the laser is, for turning a solid.
     XrQuaternionf facing{0.0f, 0.0f, 0.0f, 1.0f};
     bool controller = false;   // a controller rather than a hand, so a grip is drawn
@@ -535,6 +595,9 @@ struct Session::State {
   GLuint framebuffer = 0;
   GLuint program = 0;
   GLint  viewProjectionAt = -1, colourAt = -1, diskAt = -1;
+  GLint  segmentAt = -1, shadeAt = -1, boardAt = -1;
+  GLint  sinkAt = -1, eyeAtAt = -1, boardCentreAt = -1, boardRightAt = -1, boardUpAt = -1,
+         boardOutAt = -1;
   GLuint vertexArray = 0, buffer = 0;
   GLuint smiley = 0;
   std::map<std::string, GLint> smileyAt;   // its uniforms, by name
@@ -639,6 +702,15 @@ struct Session::State {
     viewProjectionAt = gl.GetUniformLocation(program, "viewProjection");
     colourAt = gl.GetUniformLocation(program, "colour");
     diskAt = gl.GetUniformLocation(program, "disk");
+    segmentAt = gl.GetUniformLocation(program, "segment");
+    shadeAt = gl.GetUniformLocation(program, "shade");
+    boardAt = gl.GetUniformLocation(program, "board");
+    sinkAt = gl.GetUniformLocation(program, "sink");
+    eyeAtAt = gl.GetUniformLocation(program, "eyeAt");
+    boardCentreAt = gl.GetUniformLocation(program, "boardAt");
+    boardRightAt = gl.GetUniformLocation(program, "boardRight");
+    boardUpAt = gl.GetUniformLocation(program, "boardUp");
+    boardOutAt = gl.GetUniformLocation(program, "boardOut");
     gl.GenVertexArrays(1, &vertexArray);
     gl.GenBuffers(1, &buffer);
     gl.BindVertexArray(vertexArray);
@@ -822,6 +894,8 @@ struct Session::State {
 
   void Track(int width, int height, Pointer* pointer) {
     *pointer = {};
+    fingertipKnown = false;
+    for (Hand& h : hand) h.known = false;
     bool synced = false;
     if (controlsReady) {
       const XrActiveActionSet activeSet{controls, XR_NULL_PATH};
@@ -833,12 +907,14 @@ struct Session::State {
     const int before = active;
     for (int side = 0; side < 2; ++side) {
       Ray& ray = rays[side];
-      V3            from, along;
+      V3            from, along, middle;
       XrQuaternionf facing{0.0f, 0.0f, 0.0f, 1.0f};
       bool          pressed = false, steadying = false, sided = false;
       const bool wasPinched = ray.pinched;
       const bool wasSided = ray.side;
-      const bool byHand = side == kRight && TrackHand(&from, &along, &facing, &pressed);
+      const bool wasAimed = ray.aimed;
+      // Whichever the headset is tracking -- it switches between them itself.
+      const bool byHand = TrackHand(side, &from, &middle, &facing, &pressed, &sided, &steadying);
       const bool found =
           byHand || (synced && Controller(side, &from, &along, &facing, &pressed, &steadying, &sided));
       ray.controller = found && !byHand;
@@ -855,11 +931,16 @@ struct Session::State {
         ray.heldDirection = ray.direction;
         ray.holding = true;
       }
-      if (ray.holding && wasPinched && pressed) ray.holding = false;   // pressed a frame ago: let it move
+      // Pressed a frame ago: let it move.
+      if (ray.holding && ((wasPinched && pressed) || (wasSided && sided))) ray.holding = false;
       ray.wasSteadying = steadying;
       ray.facing = Toward(ray.facing, facing,
                           ray.laser ? 1.0f - std::exp(-FramePeriod() / kTurnSmoothing) : 1.0f);
-      Aim(side, width, height, from, along, pressed, sided);
+      if (byHand) {
+        AimHand(side, width, height, from, middle, pressed, sided);
+      } else {
+        Aim(side, width, height, from, along, pressed, sided);
+      }
 
       // **A press with the tip inside a solid takes hold of it**, rather than
       // clicking: let go, and it is let go of.
@@ -900,17 +981,25 @@ struct Session::State {
 
       // A button pressed takes the pointer -- but taking hold of a solid is
       // not pointing, and nor is a press pointing at nothing.
-      if (((ray.pinched && !wasPinched && ray.grab < 0) || (sided && !wasSided)) && ray.aimed) {
+      // A side button pressed while the other is held begins a zoom, which is
+      // not pointing: the pointer stays with the first, to go back to after.
+      const bool zooming = rays[1 - side].side;
+      if (((ray.pinched && !wasPinched && ray.grab < 0) || (sided && !wasSided && !zooming)) &&
+          ray.aimed) {
         active = side;
       }
+      // And a hand come to the board points: that is its aiming.
+      if (byHand && ray.aimed && !wasAimed) active = side;
     }
     // And one pointing at nothing leaves it to the other: gone out of sight,
     // pointed away, or the left hand taken off the board.
     if (!rays[active].aimed && rays[1 - active].aimed) active = 1 - active;
-    // **Both side buttons are a zoom**, wherever the left hand is, and what it
-    // follows is the right's laser.
-    const bool zoom = rays[kLeft].side && rays[kRight].side && rays[kRight].aimed;
-    if (zoom) active = kRight;
+    // **Both side buttons are a zoom** -- or both middle fingers on their
+    // thumbs -- by how far apart the hands are, about where the right points:
+    // its laser on the board, or the spot straight in from the hand.
+    const Ray& left = rays[kLeft];
+    const Ray& right = rays[kRight];
+    const bool zoom = left.side && right.side && left.laser && right.laser;
 
     const Ray& held = rays[active];
     const Ray& other = rays[1 - active];
@@ -922,53 +1011,66 @@ struct Session::State {
     pointer->side = held.side;
     pointer->switched = active != before;
     pointer->otherAimed = other.aimed;
-    pointer->zoom = zoom;
     pointer->otherX = other.x;
     pointer->otherY = other.y;
+    pointer->zoom = zoom;
+    if (zoom) {
+      pointer->zoomX = right.meets ? right.x : static_cast<float>(width) * 0.5f;
+      pointer->zoomY = right.meets ? right.y : static_cast<float>(height) * 0.5f;
+      pointer->spread = Length(right.origin - left.origin);
+    }
   }
 
-  // The right hand: the laser out of the index finger, along it, and the
-  // pinch. False when it is not tracked.
-  bool TrackHand(V3* from, V3* along, XrQuaternionf* facing, bool* pressed) {
-    fingertipKnown = false;
-    handKnown = false;
-    if (hand == XR_NULL_HANDLE) return false;
+  // **A hand**: its index and middle fingertips, which way its palm faces, and
+  // its two pinches -- the index finger's on the thumb the left button, the
+  // middle finger's the right, one at a time -- and whether one is closing.
+  // False when it is not tracked.
+  bool TrackHand(int side, V3* index, V3* middle, XrQuaternionf* facing, bool* pressed,
+                 bool* sided, bool* steadying) {
+    Hand& h = hand[side];
+    if (side == kRight) fingertipKnown = false;
+    h.known = false;
+    if (h.tracker == XR_NULL_HANDLE) return false;
     XrHandJointLocationsEXT located{XR_TYPE_HAND_JOINT_LOCATIONS_EXT};
     located.jointCount = XR_HAND_JOINT_COUNT_EXT;
-    located.jointLocations = joints;
+    located.jointLocations = h.joints;
     XrHandJointsLocateInfoEXT info{XR_TYPE_HAND_JOINTS_LOCATE_INFO_EXT};
     info.baseSpace = room;
     info.time = frame.predictedDisplayTime;
     const auto valid = [&](int j) {
-      return (joints[j].locationFlags & XR_SPACE_LOCATION_POSITION_VALID_BIT) != 0;
+      return (h.joints[j].locationFlags & XR_SPACE_LOCATION_POSITION_VALID_BIT) != 0;
     };
     // Said when it changes, so a hand that never arrives can be told from one
     // the runtime will not locate. DIAG-HAND
-    const XrResult found = locateHandJoints(hand, &info, &located);
-    const int      state = XR_FAILED(found) ? 0 : !located.isActive ? 1
-                           : (!valid(XR_HAND_JOINT_INDEX_TIP_EXT) || !valid(XR_HAND_JOINT_THUMB_TIP_EXT)) ? 2 : 3;
-    if (state != handState) {
+    const XrResult found = locateHandJoints(h.tracker, &info, &located);
+    const bool     tips = valid(XR_HAND_JOINT_INDEX_TIP_EXT) && valid(XR_HAND_JOINT_MIDDLE_TIP_EXT) &&
+                      valid(XR_HAND_JOINT_THUMB_TIP_EXT);
+    const int      state = XR_FAILED(found) ? 0 : !located.isActive ? 1 : !tips ? 2 : 3;
+    if (state != h.state) {
       static const char* const said[] = {"not located", "not active", "joints not valid", "tracked"};
-      std::fprintf(stderr, "VR: right hand %s (%d)\n", said[state], static_cast<int>(found));
-      handState = state;
+      std::fprintf(stderr, "VR: %s hand %s (%d)\n", side == kRight ? "right" : "left", said[state],
+                   static_cast<int>(found));
+      h.state = state;
     }
-    if (XR_FAILED(found) || !located.isActive ||
-        !valid(XR_HAND_JOINT_INDEX_TIP_EXT) || !valid(XR_HAND_JOINT_INDEX_PROXIMAL_EXT) ||
-        !valid(XR_HAND_JOINT_THUMB_TIP_EXT)) {
-      return false;
+    if (state != 3) return false;
+    *index = From(h.joints[XR_HAND_JOINT_INDEX_TIP_EXT].pose.position);
+    *middle = From(h.joints[XR_HAND_JOINT_MIDDLE_TIP_EXT].pose.position);
+    const V3 thumb = From(h.joints[XR_HAND_JOINT_THUMB_TIP_EXT].pose.position);
+    h.known = true;
+    if (side == kRight) {
+      fingertip = *index;
+      fingertipKnown = true;
     }
-    const V3 tip = From(joints[XR_HAND_JOINT_INDEX_TIP_EXT].pose.position);
-    const V3 knuckle = From(joints[XR_HAND_JOINT_INDEX_PROXIMAL_EXT].pose.position);
-    fingertip = tip;
-    fingertipKnown = true;
-    handKnown = true;
-    const V3 thumb = From(joints[XR_HAND_JOINT_THUMB_TIP_EXT].pose.position);
-    *from = tip;
-    *along = Normalised(tip - knuckle);   // from the knuckle through the tip
-    // The palm turns with the hand; the finger also bends.
-    *facing = joints[XR_HAND_JOINT_PALM_EXT].pose.orientation;
-    const float gap = Length(thumb - tip);
-    *pressed = rays[kRight].pinched ? gap < kPinchOff : gap < kPinchOn;
+    // The palm turns with the hand; the fingers also bend.
+    *facing = h.joints[XR_HAND_JOINT_PALM_EXT].pose.orientation;
+    const Ray&  ray = rays[side];
+    const float indexGap = Length(thumb - *index), middleGap = Length(thumb - *middle);
+    *pressed = !ray.side && (ray.pinched ? indexGap < kPinchOff : indexGap < kPinchOn);
+    *sided = !ray.pinched && (ray.side ? middleGap < kPinchOff : middleGap < kPinchOn);
+    if (*pressed && *sided) {   // both at once, from neither: the closer
+      if (indexGap <= middleGap) *sided = false; else *pressed = false;
+    }
+    *steadying = !*pressed && !*sided && std::min(indexGap, middleGap) < kPinchSteady;
     return true;
   }
 
@@ -1008,16 +1110,18 @@ struct Session::State {
     ray.dot = false;
     ray.aimed = false;
     ray.onScreen = false;
+    ray.meets = false;
     if (facing < -1e-4f) {
       const float t = Dot(centre - ray.origin, normal) / facing;
       if (t > 0.0f) {
+        ray.meets = true;
         const V3 hit = ray.origin + ray.direction * t;
         const V3 local = Rotate(Conjugate(screenPose.orientation), hit - centre);
         const float u = local.x / screenWidth + 0.5f;
         const float v = local.y / screenHeight + 0.5f;
         // Below the bottom edge is where the hands are typing: that points at
         // nothing, unless it is a drag that has gone there.
-        ray.aimed = v >= 0.0f || ray.pinched;
+        ray.aimed = v >= 0.0f || ray.pinched || ray.side;
         ray.onScreen = u >= 0.0f && u <= 1.0f && v >= 0.0f && v <= 1.0f;
         ray.x = u * static_cast<float>(width);
         ray.y = (1.0f - v) * static_cast<float>(height);
@@ -1040,12 +1144,14 @@ struct Session::State {
     const float inY = (0.5f - local.y / screenHeight) * static_cast<float>(height);
     const float inward = std::clamp((kTouchFar - depth) / (kTouchFar - kTouchNear), 0.0f, 1.0f);
     if (side == kLeft) {
-      // No laser: on the board, or nowhere.
+      // No laser: on the board, or nowhere -- but its side button moves the
+      // canvas from anywhere, straight in from wherever it is.
       ray.beam = false;
-      ray.aimed = inward >= 1.0f;
+      ray.aimed = inward >= 1.0f || ray.side;
       ray.x = inX;
       ray.y = inY;
     } else if (inward > 0.0f) {
+      ray.meets = true;
       if (!ray.aimed) {
         ray.x = inX;
         ray.y = inY;
@@ -1053,13 +1159,20 @@ struct Session::State {
       ray.x += (inX - ray.x) * inward;
       ray.y += (inY - ray.y) * inward;
       ray.aimed = true;
+    } else if (ray.side && !ray.meets) {
+      // Pointing away from the board's plane altogether, its side button
+      // still moves the canvas: straight in from it.
+      ray.x = inX;
+      ray.y = inY;
+      ray.aimed = true;
     } else {
       return;
     }
     const float u = ray.x / static_cast<float>(width);
     const float v = 1.0f - ray.y / static_cast<float>(height);
     ray.onScreen = u >= 0.0f && u <= 1.0f && v >= 0.0f && v <= 1.0f;
-    if (v < 0.0f && !ray.pinched && !touched) ray.aimed = false;   // at the keyboard
+    // At the keyboard -- unless something is held.
+    if (v < 0.0f && !ray.pinched && !ray.side && !touched) ray.aimed = false;
     ray.dot = ray.aimed && ray.onScreen;
     ray.end = centre + ScreenRight() * ((u - 0.5f) * screenWidth) +
               ScreenUp() * ((v - 0.5f) * screenHeight) + normal * 0.002f;
@@ -1071,6 +1184,120 @@ struct Session::State {
       if (ripples.size() >= 8) ripples.erase(ripples.begin());
       ripples.push_back({ray.end, static_cast<double>(frame.predictedDisplayTime) * 1e-9});
     }
+  }
+
+  // **A hand points only at the board**, with no laser: from when its index or
+  // middle fingertip is within 2.5 cm of it (or a little behind it) until 3.5
+  // cm, at the spot straight in from the index tip -- smoothed, and held still
+  // while a pinch is closing. A pinch begun there goes on being a drag
+  // wherever the hand goes; one begun away from it is nothing on the screen.
+  void AimHand(int side, int width, int height, V3 index, V3 middle, bool pressed, bool sided) {
+    Ray& ray = rays[side];
+    const V3 centre = From(screenPose.position);
+    const V3 normal = ScreenNormal();
+    const float follow = ray.laser ? 1.0f - std::exp(-FramePeriod() / kSmoothing) : 1.0f;
+    ray.origin = ray.holding ? ray.heldOrigin : ray.origin + (index - ray.origin) * follow;
+    ray.direction = normal * -1.0f;
+    ray.laser = true;
+    ray.beam = false;
+    ray.dot = false;
+    ray.meets = true;   // straight in, wherever it is
+    const bool wasAimed = ray.aimed;
+    const bool touched = ray.contact;
+    ray.pinched = pressed;
+    ray.side = sided;
+
+    const float reach = std::min(Dot(index - centre, normal), Dot(middle - centre, normal));
+    const V3    local = Rotate(Conjugate(screenPose.orientation), ray.origin - centre);
+    const float u = local.x / screenWidth + 0.5f;
+    const float v = local.y / screenHeight + 0.5f;
+    constexpr float kMargin = 0.02f;   // a fingertip just off the edge is still at it
+    const bool over = u > -kMargin && u < 1.0f + kMargin && v > -kMargin && v < 1.0f + kMargin;
+    ray.hovering = over && reach > -kHoverBehind && reach < (ray.hovering ? kHoverOff : kHoverOn);
+    hand[side].shadow =
+        reach > -kHoverBehind ? std::clamp((kShadowFrom - reach) / (kShadowFrom - kHoverOn), 0.0f, 1.0f)
+                              : 0.0f;
+    // The middle finger's pinch moves the canvas from anywhere; the index
+    // finger's clicks only at the board, and drags wherever after.
+    ray.aimed = ray.hovering || sided || (pressed && wasAimed);
+    ray.x = u * static_cast<float>(width);
+    ray.y = (1.0f - v) * static_cast<float>(height);
+    ray.onScreen = u >= 0.0f && u <= 1.0f && v >= 0.0f && v <= 1.0f;
+    ray.end = centre + ScreenRight() * ((u - 0.5f) * screenWidth) +
+              ScreenUp() * ((v - 0.5f) * screenHeight) + normal * 0.002f;
+    // The fingertip touching the board leaves a ripple, as a controller's does.
+    const float depth = Dot(index - centre, normal);
+    ray.contact = ray.aimed && (touched ? depth < kContactOff : depth < kContactOn);
+    if (ray.contact && !touched && ray.onScreen) {
+      if (ripples.size() >= 8) ripples.erase(ripples.begin());
+      ripples.push_back({ray.end, static_cast<double>(frame.predictedDisplayTime) * 1e-9});
+    }
+  }
+
+  // **One eye's view of the hands' shadows**: each finger, from its first
+  // knuckle to its tip, as soft capsules straight in on the board -- darker
+  // and sharper the nearer it is -- so the hand can be seen where the board
+  // hides the real one. Drawn first, onto nothing, keeping the darkest where
+  // they overlap, so the joints are no darker than the fingers.
+  void DrawShadows(const XrView& view) {
+    static constexpr XrHandJointEXT kFingers[][4] = {
+        {XR_HAND_JOINT_THUMB_PROXIMAL_EXT, XR_HAND_JOINT_THUMB_DISTAL_EXT, XR_HAND_JOINT_THUMB_TIP_EXT,
+         XR_HAND_JOINT_THUMB_TIP_EXT},
+        {XR_HAND_JOINT_INDEX_PROXIMAL_EXT, XR_HAND_JOINT_INDEX_INTERMEDIATE_EXT,
+         XR_HAND_JOINT_INDEX_DISTAL_EXT, XR_HAND_JOINT_INDEX_TIP_EXT},
+        {XR_HAND_JOINT_MIDDLE_PROXIMAL_EXT, XR_HAND_JOINT_MIDDLE_INTERMEDIATE_EXT,
+         XR_HAND_JOINT_MIDDLE_DISTAL_EXT, XR_HAND_JOINT_MIDDLE_TIP_EXT},
+        {XR_HAND_JOINT_RING_PROXIMAL_EXT, XR_HAND_JOINT_RING_INTERMEDIATE_EXT,
+         XR_HAND_JOINT_RING_DISTAL_EXT, XR_HAND_JOINT_RING_TIP_EXT},
+        {XR_HAND_JOINT_LITTLE_PROXIMAL_EXT, XR_HAND_JOINT_LITTLE_INTERMEDIATE_EXT,
+         XR_HAND_JOINT_LITTLE_DISTAL_EXT, XR_HAND_JOINT_LITTLE_TIP_EXT},
+    };
+    bool any = false;
+    for (const Hand& h : hand) any = any || (h.known && h.shadow > 0.0f);
+    if (!any) return;
+    const M4 viewProjection = Multiply(Projection(view.fov, 0.02f, 50.0f), ViewOf(view.pose));
+    gl.UseProgram(program);
+    gl.UniformMatrix4fv(viewProjectionAt, 1, GL_FALSE, viewProjection.m);
+    gl.BindVertexArray(vertexArray);
+    gl.BindBuffer(GL_ARRAY_BUFFER, buffer);
+    gl.Uniform1f(diskAt, 3.0f);
+    gl.Uniform2f(boardAt, screenWidth * 0.5f, screenHeight * 0.5f);
+    gl.BlendEquationSeparate(GL_MAX, GL_MAX);
+    const V3 centre = From(screenPose.position);
+    const V3 right = ScreenRight(), up = ScreenUp(), out = ScreenNormal() * 0.0008f;
+    const XrQuaternionf toBoard = Conjugate(screenPose.orientation);
+    for (const Hand& h : hand) {
+      if (!h.known || h.shadow <= 0.0f) continue;
+      for (const auto& finger : kFingers) {
+        for (int k = 0; k + 1 < 4; ++k) {
+          if (finger[k] == finger[k + 1]) continue;   // the thumb has a joint fewer
+          const XrHandJointLocationEXT& a = h.joints[finger[k]];
+          const XrHandJointLocationEXT& b = h.joints[finger[k + 1]];
+          const V3    p = Rotate(toBoard, From(a.pose.position) - centre);
+          const V3    q = Rotate(toBoard, From(b.pose.position) - centre);
+          const float depth = std::max(0.0f, (p.z + q.z) * 0.5f);
+          const float dark = kShadowDark * h.shadow * (1.0f - depth / kShadowFade);
+          if (dark <= 0.0f) continue;
+          const float radius = std::max(0.004f, (a.radius + b.radius) * 0.5f);
+          const float blur = 0.0015f + kShadowBlur * depth;
+          const float reach = radius + blur * 1.5f;
+          const float x0 = std::min(p.x, q.x) - reach, x1 = std::max(p.x, q.x) + reach;
+          const float y0 = std::min(p.y, q.y) - reach, y1 = std::max(p.y, q.y) + reach;
+          const auto at = [&](float x, float y) { return centre + right * x + up * y + out; };
+          const V3 c00 = at(x0, y0), c10 = at(x1, y0), c11 = at(x1, y1), c01 = at(x0, y1);
+          const float vertices[] = {
+              c00.x, c00.y, c00.z, x0, y0, c10.x, c10.y, c10.z, x1, y0, c11.x, c11.y, c11.z, x1, y1,
+              c00.x, c00.y, c00.z, x0, y0, c11.x, c11.y, c11.z, x1, y1, c01.x, c01.y, c01.z, x0, y1,
+          };
+          gl.BufferData(GL_ARRAY_BUFFER, sizeof(vertices), vertices, GL_STREAM_DRAW);
+          gl.Uniform4f(segmentAt, p.x, p.y, q.x, q.y);
+          gl.Uniform2f(shadeAt, radius, blur);
+          gl.Uniform4f(colourAt, 0.0f, 0.0f, 0.0f, dark);
+          glDrawArrays(GL_TRIANGLES, 0, 6);
+        }
+      }
+    }
+    gl.BlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
   }
 
   // One eye's view of the ripples: a blue ring in the board, spreading and
@@ -1359,6 +1586,138 @@ struct Session::State {
     glDrawArrays(GL_TRIANGLES, 0, 6);
     gl.Uniform1f(diskAt, 1.0f);
     glDrawArrays(GL_TRIANGLES, 6, 12);
+  }
+
+  // **A hand's stand-in**: each bone a capsule turned to the eye, each joint a
+  // round end, as thick as the runtime says the joint is, in the grips' grey.
+  // Passthrough shows the real hand only where nothing is drawn, so in front
+  // of the board it would vanish -- and coming up to the board is when it is
+  // most wanted.
+  void DrawHand(const XrView& view, int side) {
+    const Hand& h = hand[side];
+    if (!h.known) return;
+    static constexpr XrHandJointEXT kBones[][2] = {
+        {XR_HAND_JOINT_WRIST_EXT, XR_HAND_JOINT_THUMB_METACARPAL_EXT},
+        {XR_HAND_JOINT_THUMB_METACARPAL_EXT, XR_HAND_JOINT_THUMB_PROXIMAL_EXT},
+        {XR_HAND_JOINT_THUMB_PROXIMAL_EXT, XR_HAND_JOINT_THUMB_DISTAL_EXT},
+        {XR_HAND_JOINT_THUMB_DISTAL_EXT, XR_HAND_JOINT_THUMB_TIP_EXT},
+        {XR_HAND_JOINT_INDEX_METACARPAL_EXT, XR_HAND_JOINT_INDEX_PROXIMAL_EXT},
+        {XR_HAND_JOINT_INDEX_PROXIMAL_EXT, XR_HAND_JOINT_INDEX_INTERMEDIATE_EXT},
+        {XR_HAND_JOINT_INDEX_INTERMEDIATE_EXT, XR_HAND_JOINT_INDEX_DISTAL_EXT},
+        {XR_HAND_JOINT_INDEX_DISTAL_EXT, XR_HAND_JOINT_INDEX_TIP_EXT},
+        {XR_HAND_JOINT_MIDDLE_METACARPAL_EXT, XR_HAND_JOINT_MIDDLE_PROXIMAL_EXT},
+        {XR_HAND_JOINT_MIDDLE_PROXIMAL_EXT, XR_HAND_JOINT_MIDDLE_INTERMEDIATE_EXT},
+        {XR_HAND_JOINT_MIDDLE_INTERMEDIATE_EXT, XR_HAND_JOINT_MIDDLE_DISTAL_EXT},
+        {XR_HAND_JOINT_MIDDLE_DISTAL_EXT, XR_HAND_JOINT_MIDDLE_TIP_EXT},
+        {XR_HAND_JOINT_RING_METACARPAL_EXT, XR_HAND_JOINT_RING_PROXIMAL_EXT},
+        {XR_HAND_JOINT_RING_PROXIMAL_EXT, XR_HAND_JOINT_RING_INTERMEDIATE_EXT},
+        {XR_HAND_JOINT_RING_INTERMEDIATE_EXT, XR_HAND_JOINT_RING_DISTAL_EXT},
+        {XR_HAND_JOINT_RING_DISTAL_EXT, XR_HAND_JOINT_RING_TIP_EXT},
+        {XR_HAND_JOINT_LITTLE_METACARPAL_EXT, XR_HAND_JOINT_LITTLE_PROXIMAL_EXT},
+        {XR_HAND_JOINT_LITTLE_PROXIMAL_EXT, XR_HAND_JOINT_LITTLE_INTERMEDIATE_EXT},
+        {XR_HAND_JOINT_LITTLE_INTERMEDIATE_EXT, XR_HAND_JOINT_LITTLE_DISTAL_EXT},
+        {XR_HAND_JOINT_LITTLE_DISTAL_EXT, XR_HAND_JOINT_LITTLE_TIP_EXT},
+        // Across the knuckles and the heel of the hand, so it reads as a palm.
+        {XR_HAND_JOINT_INDEX_PROXIMAL_EXT, XR_HAND_JOINT_MIDDLE_PROXIMAL_EXT},
+        {XR_HAND_JOINT_MIDDLE_PROXIMAL_EXT, XR_HAND_JOINT_RING_PROXIMAL_EXT},
+        {XR_HAND_JOINT_RING_PROXIMAL_EXT, XR_HAND_JOINT_LITTLE_PROXIMAL_EXT},
+        {XR_HAND_JOINT_WRIST_EXT, XR_HAND_JOINT_INDEX_METACARPAL_EXT},
+        {XR_HAND_JOINT_WRIST_EXT, XR_HAND_JOINT_LITTLE_METACARPAL_EXT},
+    };
+    const M4 viewProjection = Multiply(Projection(view.fov, 0.02f, 50.0f), ViewOf(view.pose));
+    const V3 eye = From(view.pose.position);
+    const V3 right = Rotate(view.pose.orientation, {1.0f, 0.0f, 0.0f});
+    const V3 up = Rotate(view.pose.orientation, {0.0f, 1.0f, 0.0f});
+    const auto radius = [&](XrHandJointEXT j) { return std::max(0.004f, h.joints[j].radius); };
+    std::vector<float> bodies, ends;
+    const auto vertex = [](std::vector<float>* to, V3 p, float a, float b) {
+      to->insert(to->end(), {p.x, p.y, p.z, a, b});
+    };
+    for (const auto& bone : kBones) {
+      const V3    a = From(h.joints[bone[0]].pose.position);
+      const V3    b = From(h.joints[bone[1]].pose.position);
+      const float r = std::min(radius(bone[0]), radius(bone[1]));
+      const V3    side = Normalised(Cross(b - a, eye - (a + b) * 0.5f)) * r;
+      vertex(&bodies, a - side, -1.0f, 0.0f);
+      vertex(&bodies, a + side, 1.0f, 0.0f);
+      vertex(&bodies, b + side, 1.0f, 0.0f);
+      vertex(&bodies, a - side, -1.0f, 0.0f);
+      vertex(&bodies, b + side, 1.0f, 0.0f);
+      vertex(&bodies, b - side, -1.0f, 0.0f);
+    }
+    for (int j = XR_HAND_JOINT_WRIST_EXT; j < XR_HAND_JOINT_COUNT_EXT; ++j) {
+      const V3    c = From(h.joints[j].pose.position);
+      const float r = radius(static_cast<XrHandJointEXT>(j));
+      const V3    x = right * r, y = up * r;
+      vertex(&ends, c - x - y, -1.0f, -1.0f);
+      vertex(&ends, c + x - y, 1.0f, -1.0f);
+      vertex(&ends, c + x + y, 1.0f, 1.0f);
+      vertex(&ends, c - x - y, -1.0f, -1.0f);
+      vertex(&ends, c + x + y, 1.0f, 1.0f);
+      vertex(&ends, c - x + y, -1.0f, 1.0f);
+    }
+    gl.UseProgram(program);
+    gl.UniformMatrix4fv(viewProjectionAt, 1, GL_FALSE, viewProjection.m);
+    gl.BindVertexArray(vertexArray);
+    gl.BindBuffer(GL_ARRAY_BUFFER, buffer);
+    // Sunk into the board, it is behind it.
+    const V3 board = From(screenPose.position), out = ScreenNormal();
+    const V3 across = ScreenRight(), upward = ScreenUp();
+    gl.Uniform1f(sinkAt, 1.0f);
+    gl.Uniform3f(eyeAtAt, eye.x, eye.y, eye.z);
+    gl.Uniform3f(boardCentreAt, board.x, board.y, board.z);
+    gl.Uniform3f(boardRightAt, across.x, across.y, across.z);
+    gl.Uniform3f(boardUpAt, upward.x, upward.y, upward.z);
+    gl.Uniform3f(boardOutAt, out.x, out.y, out.z);
+    gl.Uniform2f(boardAt, screenWidth * 0.5f, screenHeight * 0.5f);
+    gl.Uniform4f(colourAt, 0.3f, 0.3f, 0.34f, 1.0f);
+    gl.BufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(bodies.size() * sizeof(float)),
+                  bodies.data(), GL_STREAM_DRAW);
+    gl.Uniform1f(diskAt, 0.0f);
+    glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(bodies.size() / 5));
+    gl.BufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(ends.size() * sizeof(float)),
+                  ends.data(), GL_STREAM_DRAW);
+    gl.Uniform1f(diskAt, 1.0f);
+    glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(ends.size() / 5));
+
+    // **The pinch it is nearest**: a thin rod from the thumb tip to whichever
+    // of the index and middle tips is closer, and a mark on it where the
+    // other tip has to come to for it to count -- or, once it does, go back
+    // past to let go. Blue while it counts.
+    const Ray& ray = rays[side];
+    const V3   thumb = From(h.joints[XR_HAND_JOINT_THUMB_TIP_EXT].pose.position);
+    const V3   index = From(h.joints[XR_HAND_JOINT_INDEX_TIP_EXT].pose.position);
+    const V3   middle = From(h.joints[XR_HAND_JOINT_MIDDLE_TIP_EXT].pose.position);
+    const bool byMiddle = ray.side || (!ray.pinched && Length(middle - thumb) < Length(index - thumb));
+    const bool gripped = byMiddle ? ray.side : ray.pinched;
+    const V3   tip = byMiddle ? middle : index;
+    const V3   along = Normalised(tip - thumb);
+    const V3   mark = thumb + along * (gripped ? kPinchOff : kPinchOn);
+    std::vector<float> rod;
+    const auto beam = [&](V3 a, V3 b, float half) {
+      const V3 wide = Normalised(Cross(b - a, eye - (a + b) * 0.5f)) * half;
+      vertex(&rod, a - wide, -1.0f, 0.0f);
+      vertex(&rod, a + wide, 1.0f, 0.0f);
+      vertex(&rod, b + wide, 1.0f, 0.0f);
+      vertex(&rod, a - wide, -1.0f, 0.0f);
+      vertex(&rod, b + wide, 1.0f, 0.0f);
+      vertex(&rod, b - wide, -1.0f, 0.0f);
+    };
+    beam(thumb, tip, 0.0012f);
+    const V3 crosswise = Normalised(Cross(along, eye - mark)) * 0.005f;
+    beam(mark - crosswise, mark + crosswise, 0.0009f);
+    gl.BufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(rod.size() * sizeof(float)), rod.data(),
+                  GL_STREAM_DRAW);
+    gl.Uniform1f(diskAt, 0.0f);
+    if (gripped) {
+      gl.Uniform4f(colourAt, 0.2f, 0.5f, 1.0f, 1.0f);
+    } else {
+      gl.Uniform4f(colourAt, 0.92f, 0.92f, 0.95f, 0.9f);
+    }
+    glDrawArrays(GL_TRIANGLES, 0, 6);
+    gl.Uniform4f(colourAt, 1.0f, 0.72f, 0.15f, 1.0f);
+    glDrawArrays(GL_TRIANGLES, 6, 6);
+    gl.Uniform1f(sinkAt, 0.0f);
   }
 
   // One eye's view of a laser. Where it lands is a cursor the app draws on the
@@ -1706,12 +2065,15 @@ bool Session::Start(std::string* error, std::string* notes) {
   if (hands && s.Get("xrCreateHandTrackerEXT", &s.createHandTracker) &&
       s.Get("xrDestroyHandTrackerEXT", &s.destroyHandTracker) &&
       s.Get("xrLocateHandJointsEXT", &s.locateHandJoints)) {
-    XrHandTrackerCreateInfoEXT handInfo{XR_TYPE_HAND_TRACKER_CREATE_INFO_EXT};
-    handInfo.hand = XR_HAND_RIGHT_EXT;
-    handInfo.handJointSet = XR_HAND_JOINT_SET_DEFAULT_EXT;
-    if (XR_FAILED(s.createHandTracker(s.session, &handInfo, &s.hand))) s.hand = XR_NULL_HANDLE;
+    for (int side = 0; side < 2; ++side) {
+      XrHandTrackerCreateInfoEXT handInfo{XR_TYPE_HAND_TRACKER_CREATE_INFO_EXT};
+      handInfo.hand = side == State::kRight ? XR_HAND_RIGHT_EXT : XR_HAND_LEFT_EXT;
+      handInfo.handJointSet = XR_HAND_JOINT_SET_DEFAULT_EXT;
+      XrHandTrackerEXT& tracker = s.hand[side].tracker;
+      if (XR_FAILED(s.createHandTracker(s.session, &handInfo, &tracker))) tracker = XR_NULL_HANDLE;
+    }
   }
-  if (s.hand == XR_NULL_HANDLE) {
+  if (s.hand[State::kRight].tracker == XR_NULL_HANDLE) {
     *notes += "hand tracking (Meta Quest Link: Settings > Beta > Developer Runtime Features; "
               "Virtual Desktop: forward hand tracking) -- the right controller points instead; ";
   }
@@ -1728,7 +2090,9 @@ void Session::Stop() {
   if (s.smiley != 0) s.gl.DeleteProgram(s.smiley);
   if (s.vertexArray != 0) s.gl.DeleteVertexArrays(1, &s.vertexArray);
   if (s.buffer != 0) s.gl.DeleteBuffers(1, &s.buffer);
-  if (s.hand != XR_NULL_HANDLE) s.destroyHandTracker(s.hand);
+  for (State::Hand& h : s.hand) {
+    if (h.tracker != XR_NULL_HANDLE) s.destroyHandTracker(h.tracker);
+  }
   for (const State::Ray& ray : s.rays) {
     if (ray.aimSpace != XR_NULL_HANDLE) xrDestroySpace(ray.aimSpace);
   }
@@ -1803,8 +2167,9 @@ void Session::Snapshot(Body* body) const {
   const State& s = *state_;
   body->head = s.headKnown;
   body->headPose = PoseOf(s.headPose);
-  body->hand = s.handKnown;
-  for (int j = 0; j < kJoints && body->hand; ++j) body->joints[j] = PoseOf(s.joints[j].pose);
+  const State::Hand& right = s.hand[State::kRight];
+  body->hand = right.known;
+  for (int j = 0; j < kJoints && body->hand; ++j) body->joints[j] = PoseOf(right.joints[j].pose);
   body->screen = PoseOf(s.screenPose);
   body->screenSize[0] = s.screenWidth;
   body->screenSize[1] = s.screenHeight;
@@ -2013,6 +2378,12 @@ void Session::EndFrame(int width, int height, const DrawSolids& draw) {
       glViewport(0, 0, eye.width, eye.height);
       glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
       glClear(GL_COLOR_BUFFER_BIT);
+      // The hands' shadows first, on the board behind everything else.
+      glDisable(GL_DEPTH_TEST);
+      glDisable(GL_CULL_FACE);
+      glDisable(GL_SCISSOR_TEST);
+      glEnable(GL_BLEND);
+      s.DrawShadows(s.views[i]);
       std::vector<State::Standing> standing;
       std::vector<SolidView>       seen;
       for (std::size_t k = 0; k < s.solids.size(); ++k) {
@@ -2039,6 +2410,7 @@ void Session::EndFrame(int width, int height, const DrawSolids& draw) {
       s.DrawRipples(s.views[i], s.lastTime);
       s.DrawSmiley(s.views[i]);
       for (int side = 0; side < 2; ++side) s.DrawGrip(s.views[i], s.rays[side]);
+      for (int side = 0; side < 2; ++side) s.DrawHand(s.views[i], side);
       for (int side = 0; side < 2; ++side) {
         s.DrawLaser(s.views[i], s.rays[side], side != s.active);
       }

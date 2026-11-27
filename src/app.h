@@ -382,6 +382,10 @@ class App {
   // Glides the camera so that every window whose middle is on screen is framed,
   // centred and filling the view. The Home key.
   void FrameOnScreen();
+  // Everything on the canvas, on screen; and with none of it in the window,
+  // an arrow at the edge to the nearest (wayback.h).
+  void ContentRects(std::vector<Rectangle>* out);
+  void DrawWayBack();
 
   // --- selection ----------------------------------------------------------
   //
@@ -524,11 +528,7 @@ class App {
   bool                                    vrPinched_ = false;       // the pinch, wherever it points
   bool                                    vrSideWasted_ = false;    // a side button begun off the screen
   bool                                    vrZooming_ = false;       // both side buttons: a zoom
-  bool                                    vrZoomWindow_ = false;    // ...a window's own, not the canvas's
-  Vector2                                 vrZoomAbout_{};           // ...the middle it is about, on screen
-  float                                   vrZoomFrom_ = 1.0f;       // ...the canvas's zoom when it began
-  float                                   vrZoomReach_ = 1.0f;      // ...the laser's distance from the middle then
-  float                                   vrZoomLast_ = 1.0f;       // ...and last frame
+  float                                   vrZoomLast_ = 1.0f;       // ...the hands' distance last frame
   xr::Pointer                             vrPointer_;               // this frame's, for its cursors
   std::unique_ptr<CameraMatch>            match_;
   // The kept match: the picture's aspect, then calibrate::Write's numbers.

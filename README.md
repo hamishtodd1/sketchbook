@@ -70,6 +70,7 @@ it, then use the arrow keys.
 | `Alt`+`D` | With several carets: count on from the first highlight (4 4 4 to 4 5 6, a a a to a b c) |
 | `Escape` | With several carets, back to the first one |
 | `Home` with no caret | Frame everything on screen |
+| Panned off everything | A blue arrow at the edge points at the nearest thing |
 | Click a slide's rim | Go to that slide |
 | `left` / `right`, or a two-finger swipe, on a slide | Previous / next slide |
 | Drag a picture's other corners | Crop it |
@@ -110,11 +111,12 @@ on, keyed on magenta (the space behind the screen is painted that colour).
 
 | Input | Action |
 | --- | --- |
-| Point your right index finger | The laser; where it meets the screen is the pointer |
-| Pinch (right thumb to index finger) | Click; hold to drag |
+| Either hand, index or middle fingertip within 2.5 cm of the board | Points straight in from the index tip; the fingers' shadows show on the board |
+| Index finger to thumb, at the board | Click; hold to drag. A rod from thumb to the nearer fingertip shows how close the pinch is; its mark is where it counts |
+| Middle finger to thumb, anywhere; a side button, anywhere | The right button: move the canvas |
 | Point the right controller; its trigger / its side button | The laser, its arrow on the board; left click / right click |
 | The left controller's tip on the board; its trigger / side button | Points there; left click / right click. Either tip within a few cm of the board points straight in; touching it makes a ripple, not a click |
-| Both side buttons, then move the laser | Zoom about the middle of the screen: away from the middle zooms in, toward it zooms out. Begun over a number line, plot or volume, that window's own zoom, about its middle |
+| Both side buttons (or both middle fingers to thumbs), then move the hands apart or together | Zoom in or out about where the right points: what the wheel does there, so over a number line, plot or volume, that window's own zoom |
 | Hand or controller tip inside a volume's cube, then pinch / trigger and turn | Turn the volume (`sketches/volume.sketch`) |
 | `Ctrl+Shift+2`, or the headset's own recentring | Put the screen in front of you again |
 | `Ctrl+Shift+3`, with your right index fingertip (or controller tip) on the phone filming you | That is where the camera is: a smiley stands there, and the screen has a hole where it is behind it |

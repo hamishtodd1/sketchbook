@@ -950,6 +950,11 @@ dragged in the plane facing you.
 
 ## 10. The canvas
 
+**You cannot get lost on it.** The zoom goes from a tenth, where a line of type
+is a couple of pixels, to eight times, where it is over a hundred -- no further
+either way. And panned off everything, **an arrow at the window's edge points at
+the nearest thing on the canvas**.
+
 ### Placement
 
 **There are two grid dots per line of type**, measured from the font, so the grid
@@ -1222,16 +1227,35 @@ him, and the canvas added to the phone's picture afterwards.
   is**: upright, a little beyond where the fingers rest typing, its top edge
   just above the eyes and its bottom edge level with the fingers; as wide as the
   window's shape makes that.
-- **A laser from the right index finger is the pointer**, always: where it meets
-  the screen is where the pointer is. **A pinch on that hand is the button** --
-  pressed only on the screen, so a pinch begun off it and swung on does not
-  click, and a drag that leaves the screen holds until the pinch lets go. The
-  left hand is not read.
+- **Hands or controllers: whichever the headset is tracking**, each side for
+  itself. The headset switches between them (with hand tracking on in its own
+  settings, putting the controllers down is the switch); the app has no say.
+- **A hand has no laser: it points only at the board.** Either hand, its index
+  or middle fingertip within 2.5 cm of the board (or a little through it),
+  points at the spot straight in from the index tip, until it is 3.5 cm away;
+  a hand coming to the board takes the pointer. Motion is not amplified: for
+  that there is the laptop's trackpad. **Each tracked hand is drawn**, as the
+  controllers are, a dark grey stand-in of its bones and joints: passthrough
+  shows the real one only where nothing virtual is, so in front of the board it
+  is hidden. **It sinks into the board**: what is pushed through goes behind it,
+  so a fingertip in the board disappears. **The fingers' shadows fall on the board**, straight in, darker and sharper the nearer each is, from 3.5 cm --
+  passthrough cannot show the real hand in front of the board, so the shadow is
+  how it is seen. **The index finger's pinch on the thumb is the left button;
+  the middle finger's, the right.** **A thin rod runs from the thumb tip to
+  whichever of those two fingertips is nearer**, with a mark on it where the
+  fingertip has to come to for the pinch to count (and, once it counts, go back
+  past to let go); it turns blue while it counts. The pointer holds still while
+  a finger and the thumb are closing, so closing them does not move it off what
+  it is on. An index pinch begun at the board is a drag wherever the hand then
+  goes, until it lets go; one begun away from it is nothing on the screen. **The
+  middle finger's pinch moves the canvas from anywhere**, near the board or not,
+  at the spot straight in from the hand.
 - **The controllers, for when hands are fiddly: one laser, and a hand on the
   board.** The right controller has the laser, its trigger the pinch, **its side
   button the right button**. The left has no laser: it points only where it is
-  *on* the board, at the spot straight in from it, and its buttons do the same
-  there. (Left-handedness is not catered for: there is one user.) Either, near
+  *on* the board, at the spot straight in from it, and its trigger clicks
+  there; **its side button moves the canvas from anywhere**, as the right's
+  does. (Left-handedness is not catered for: there is one user.) Either, near
   the board, points at the spot straight in from it rather than along its ray:
   all the way from 3 cm out (or sunk into it), not at all from 8 cm, part way
   between, so the pointer slides rather than jumps as the hand comes in.
@@ -1243,13 +1267,15 @@ him, and the canvas added to the phone's picture afterwards.
   the system's. Each controller is drawn as a short dark grip behind where it
   points from: passthrough shows the real one only where nothing virtual is, so
   in front of the board it would vanish. **Both side buttons at once are a
-  zoom**, wherever the left hand is: the middle of the screen stays where it
-  is, and the point under the right's laser is held at its distance from the
-  middle -- carried outward, the canvas grows; inward, it shrinks. If the laser
-  starts over a window with a scale of its own -- a number line, a plot, a
-  volume -- it is that window's zoom instead, about the window's middle (a
-  number line's, at the laser's height): what the wheel would do there. Nothing
-  is pressed meanwhile. The right controller's tip touching the phone is a
+  zoom** -- or, with hands, both middle fingers on their thumbs: by how far
+  apart the two hands are, pulled apart zooming in by the ratio, about where
+  the right points -- its laser on the board, or the spot on the board
+  straight in from the right hand. It is what the wheel would do there, so over
+  a window with a scale of its own -- a number line, a plot, a volume -- it is
+  that window's zoom. The hands need not be at the board, and nothing is
+  pressed meanwhile. Let one go and the one still held is what it is alone
+  again: a pan goes on panning, a number line's scroll goes on scrolling. The
+  right controller's tip touching the phone is a
   fingertip touching it.
 - **A volume stands in the room**, in front of its window: a cube as wide as
   the window, its back just off the screen, the function's cloud inside it seen
@@ -1272,8 +1298,8 @@ him, and the canvas added to the phone's picture afterwards.
   so talking to it looks like talking to somebody. For now the camera is put
   there by touching the phone with the right index fingertip (or the right
   controller's tip) and pressing Ctrl+Shift+3;
-  it is kept between sessions where the headset's room is the same room (its
-  stage).
+  it is not there when VR starts -- bringing it in is part of setting up, still
+  to be designed.
 - **The screen has a hole where the camera is behind it**, just big enough to
   see the camera and the smiley through. Only the headset's copy of the screen:
   the window, the recording and the video never have it.

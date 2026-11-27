@@ -24,6 +24,7 @@
 #include "theme.h"
 #include "touch.h"
 #include "windowname.h"
+#include "wayback.h"
 #include "inject.h"
 #include "rlgl.h"
 
@@ -123,13 +124,9 @@ void App::StartVr() {
     return;
   }
   if (!notes.empty()) TraceLog(LOG_WARNING, "VR: started without %s", notes.c_str());
-  // Where the camera was put last time, if the room is the same room: where
-  // it was matched, else where a fingertip said.
-  float at[3];
-  if (session->RoomLasts() &&
-      std::sscanf(settings::Value("vrcamera").c_str(), "%f %f %f", &at[0], &at[1], &at[2]) == 3) {
-    session->SetCamera(at);
-  }
+  // The camera, and so the smiley, is not where it was last time until it is
+  // put there again this session: bringing it in is part of setting up.
+  // (`vrcamera` is still written, for when that setting up is made.)
   if (session->RoomLasts()) cameraMatch_ = settings::Value("vrcameramatch");
   vr_ = std::move(session);
   options_.vr = true;
@@ -202,62 +199,42 @@ void App::VrBeginFrame() {
     if (inject::Held(inject::Which::Left)) inject::Button(false, inject::Which::Left);
     if (inject::Held(inject::Which::Right)) inject::Button(false, inject::Which::Right);
   };
+  // **Both side buttons are a zoom**, or both middle fingers on their thumbs:
+  // by the ratio of how far apart the hands are -- apart zooms in -- about
+  // where the right points, given as the wheel there; so over a window with a
+  // scale of its own (a number line, a plot) it is that window's zoom, as the
+  // wheel's would be. Nothing is pressed meanwhile, and the hands need not be
+  // at the board.
+  if (pointer.zoom) {
+    inject::Pointer(pointer.zoomX, pointer.zoomY);
+    const float spread = std::max(pointer.spread, 0.02f);   // hands together is not a zoom to nothing
+    if (!vrZooming_) {
+      letGo();
+      vrZooming_ = true;
+    } else {
+      inject::Scroll(std::log(spread / vrZoomLast_) / std::log(1.15f));
+    }
+    vrZoomLast_ = spread;
+    return;
+  }
+  if (vrZooming_) {
+    // One let go, and the other still held is what it is alone again -- the
+    // right button, a pan or a number line's scroll -- pressed next frame,
+    // once the pointer is back where it points, so the jump is not a drag.
+    vrZooming_ = false;
+    vrSideWasted_ = false;
+    if (pointer.aimed) {
+      inject::Pointer(pointer.x, pointer.y);
+      return;
+    }
+  }
   if (!pointer.aimed) {
     // The hand went out of sight -- or down to the keyboard -- and the mouse
     // is the mouse again. Nothing is left held.
     letGo();
     vrPinchWasted_ = false;
     vrSideWasted_ = false;
-    vrZooming_ = false;
     return;
-  }
-
-  // **Both side buttons are a zoom about a middle**: what is there stays put,
-  // and the point under the laser is held at its distance from it -- carried
-  // outward, it grows; inward, it shrinks. The middle is the screen's, or,
-  // when the laser starts over a window with a scale of its own, that window's
-  // (on a number line, the line's middle at the laser's height), and then it
-  // is that window's zoom, given it as the wheel at its middle. Nothing is
-  // pressed meanwhile.
-  if (pointer.zoom) {
-    const Vector2 laser{pointer.x, pointer.y};
-    const float w = static_cast<float>(GetScreenWidth()), h = static_cast<float>(GetScreenHeight());
-    // Not from right at the middle, where a hair would be a doubling.
-    const auto reachOf = [&] {
-      return std::max(std::hypot(laser.x - vrZoomAbout_.x, laser.y - vrZoomAbout_.y),
-                      0.05f * std::min(w, h));
-    };
-    if (!vrZooming_) {
-      letGo();
-      vrZooming_ = true;
-      vrZoomFrom_ = viewport_.Zoom();
-      Rectangle   under{};
-      std::string kind;
-      vrZoomWindow_ = DwUnder(laser, &under, &kind) && ScalesItself(kind);
-      vrZoomAbout_ = {w * 0.5f, h * 0.5f};
-      if (vrZoomWindow_) {
-        vrZoomAbout_ = viewport_.ToScreen({under.x + under.width * 0.5f, under.y + under.height * 0.5f});
-        if (kind == "number line") vrZoomAbout_.y = laser.y;
-      }
-      vrZoomReach_ = reachOf();
-      vrZoomLast_ = vrZoomReach_;
-    }
-    const float reach = reachOf();
-    if (vrZoomWindow_) {
-      inject::Pointer(vrZoomAbout_.x, vrZoomAbout_.y);
-      inject::Scroll(std::log(reach / vrZoomLast_) / std::log(1.15f));
-    } else {
-      inject::Pointer(laser.x, laser.y);
-      viewport_.Reset(viewport_.Centre(), vrZoomFrom_ * reach / vrZoomReach_);
-    }
-    vrZoomLast_ = reach;
-    return;
-  }
-  if (vrZooming_) {
-    // One let go: the other is still held, but a new press is wanted before it
-    // is a right button again.
-    vrZooming_ = false;
-    vrSideWasted_ = true;
   }
 
   inject::Pointer(pointer.x, pointer.y);
@@ -2068,8 +2045,9 @@ void App::FurnishSlide(Vector2 centre, const std::string& title,
   }
 }
 
-void App::FrameOnScreen() {
-  std::vector<Rectangle> rects;
+// Everything on the canvas, where it is on screen (much of it off the edges).
+void App::ContentRects(std::vector<Rectangle>* out) {
+  std::vector<Rectangle>& rects = *out;
   axes_.Rects(viewport_, fonts_, &rects);
   plots_.Rects(viewport_, fonts_, &rects);
   shaders_.Rects(viewport_, fonts_, &rects);
@@ -2082,6 +2060,40 @@ void App::FrameOnScreen() {
   for (const std::unique_ptr<CodeBlock>& block : codeBlocks_) {
     if (!block->Absorbed()) rects.push_back(block->Measure(viewport_, fonts_).rect);
   }
+}
+
+// **The way back**: panned off everything, an arrow at the window's edge points
+// at the nearest thing on the canvas.
+void App::DrawWayBack() {
+  std::vector<Rectangle> rects;
+  ContentRects(&rects);
+  std::vector<wayback::Box> boxes;
+  boxes.reserve(rects.size());
+  for (const Rectangle& r : rects) boxes.push_back({r.x, r.y, r.width, r.height});
+  const wayback::Arrow arrow = wayback::Toward(boxes, static_cast<float>(ScreenWidth()),
+                                               static_cast<float>(ScreenHeight()), 18.0f);
+  if (!arrow.shown) return;
+  // A head and a short shaft, back from the tip along the way it points.
+  const Vector2 tip{arrow.x, arrow.y};
+  const Vector2 along{arrow.dx, arrow.dy};
+  const Vector2 across{-arrow.dy, arrow.dx};
+  const auto at = [&](float back, float side) {
+    return Vector2{tip.x - along.x * back + across.x * side, tip.y - along.y * back + across.y * side};
+  };
+  const auto triangle = [](Vector2 a, Vector2 b, Vector2 c, Color colour) {
+    if ((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x) > 0.0f) std::swap(b, c);
+    DrawTriangle(a, b, c, colour);
+  };
+  const Vector2 head[3] = {tip, at(22.0f, 13.0f), at(22.0f, -13.0f)};
+  triangle(head[0], head[1], head[2], kAccent);
+  triangle(at(21.0f, 4.5f), at(40.0f, 4.5f), at(40.0f, -4.5f), kAccent);
+  triangle(at(21.0f, 4.5f), at(40.0f, -4.5f), at(21.0f, -4.5f), kAccent);
+  for (int i = 0; i < 3; ++i) DrawLineEx(head[i], head[(i + 1) % 3], 1.2f, Fade(kAccent, 0.9f));
+}
+
+void App::FrameOnScreen() {
+  std::vector<Rectangle> rects;
+  ContentRects(&rects);
 
   // What is on screen is decided by the middle, as it is for the lasso: a
   // window mostly off the edge is not one you are looking at, and one mostly on
@@ -3019,6 +3031,7 @@ void App::Draw() {
   windowname::Draw(fonts_);
 
   if (lassoActive_) DrawLasso(lasso_);
+  DrawWayBack();
 
   // Carrying a window brings up the one place it can be thrown away.
   if (dragBlockMoved_ || selectionMoved_ || axes_.Carrying() || plots_.Carrying() ||
@@ -3066,13 +3079,7 @@ void App::Draw() {
 void App::DrawVrCursors() {
   if (!vr_ || !vr_->Running()) return;
   if (vrPointer_.otherAimed) DrawArrowCursor({vrPointer_.otherX, vrPointer_.otherY}, 0.45f);
-  // A window's zoom holds the pointer at the window's middle; the arrow stays
-  // with the laser.
-  if (vrZooming_) {
-    DrawArrowCursor({vrPointer_.x, vrPointer_.y});
-  } else if (!cursorHidden_) {
-    DrawArrowCursor(GetMousePosition());
-  }
+  if (!cursorHidden_) DrawArrowCursor(GetMousePosition());
 }
 
 void App::DrawCanvas(bool look) {

@@ -36,7 +36,10 @@ operator overloads.
 **Testing on this machine.**
 
 - Hamish usually has his own `build/sketchbook.exe` open. Never kill it -- only
-  the test instances launched with test flags.
+  the test instances launched with test flags. **Except in VR testing**, when
+  he wants it closed (`CloseMainWindow`, so it saves) after each build and
+  started again with `--vr`, its stdout and stderr to a log; stderr is
+  unbuffered (`main`), so the log can be read while it runs.
 - A launch without `--open` opens his most recent canvas, so every interactive
   test opens a **scratch copy**, never a file in `sketches/` directly.
 - Back up `%APPDATA%\sketchbook\recent.txt` before `--open` runs and restore it
@@ -1283,9 +1286,38 @@ shown. The canvas file records each window's points.
   events and before anything reads them, so every `GetMousePosition` and
   `IsMouseButton...` sees the laser and the real cursor never moves. Only a
   change of button is passed on; whoever stops using it lets go (`StopVr`).
-- **The laser**: from the index tip, along knuckle to tip (`INDEX_PROXIMAL` to
-  `INDEX_TIP`), smoothed over 45 ms; with no tracked hand, from the right
-  controller's aim pose. **Two rays** (`State::Ray`, left and right), each a
+- **Hands or controllers**: for each side `Track` asks the hand tracker first
+  and the controller actions only if the hand is not tracked. Each frame starts
+  with neither hand `known` and no fingertip, so nothing is left from the last.
+- **A tracked hand** (`TrackHand`, a hand tracker for each; `AimHand`) has no
+  beam: it is `aimed` while `hovering` -- the nearer of its index and middle
+  tips, along the board's normal, under 2.5 cm (3.5 cm to let go, 5 cm behind
+  still counts), over the board to 2% past its edges -- or while its `side`
+  (the middle pinch) is held, from anywhere, or an index pinch begun aimed
+  lasts. Its pixel is the index tip straight in, smoothed over 45 ms. A
+  controller's side button is `aimed` from anywhere too: the left's at the spot
+  straight in, the right's along its laser, or straight in when the laser
+  misses the board's plane; and neither is lost to the keyboard rule. The
+  index tip within 2 cm of the thumb tip is `pinched`, the middle's is `side`,
+  3.5 cm to let go, one at a time; either under 3 cm (`kPinchSteady`) and not
+  yet pressed is `steadying`, the hand's form of the trigger's hold. A hand
+  becoming aimed takes `active`. **Its stand-in** (`DrawHand`): every bone,
+  and across the knuckles and the heel of the palm, a beam quad turned to the
+  eye as thick as the thinner joint's `radius` (at least 4 mm), and a dot at
+  every joint, in the grips' grey, after the solids -- with the laser shader's
+  `sink` on, which hides a fragment behind the board's plane whose line from
+  the eye crosses the board (`Sunk()`, coverage at both edges). Then **the
+  pinch rod**: thumb tip to the nearer of index and middle tips (the held one
+  while held), 1.2 mm thick, white, blue while held, and an orange tick across
+  it at `kPinchOn` from the thumb, `kPinchOff` while held. **Shadows** (`DrawShadows`, the laser
+  shader's `disk` 3): first into each eye, onto nothing, with `GL_MAX` so
+  overlapping segments do not darken; each finger from its proximal joint to
+  its tip (the thumb's two), a capsule in the board's own metres -- the
+  joints' radius, blurred by 1.5 mm + 0.3 × depth, alpha 0.5 × (1 − depth / 7
+  cm) × the hand's `shadow` (0 at 3.5 cm, 1 at 2.5) -- clipped to the board in
+  the shader, since over the magenta it would be keyed wrong.
+- **The laser**: from the right controller's aim pose, smoothed over 45 ms.
+  **Two rays** (`State::Ray`, left and right), each a
   controller's aim pose, trigger and side button -- one action set, `pointing`,
   its actions with both hands as subaction paths, bound for
   `oculus/touch_controller` (`squeeze/value` the side) and
@@ -1296,21 +1328,19 @@ shown. The canvas file records each window's points.
   drawn with a grip (`DrawGrip`): the beam quad and two dots, opaque dark grey,
   10 cm back from the aim origin and 3.6 cm thick. **The laser holds still from the first 8% of a pull**
   until the press has been made: pulling jerks the controller off a knob.
-  `zoom` (both sides held, wherever the left is, the right's ray on the plane)
-  makes the right `active`. The app then presses nothing. `reach` is the
-  laser's pixel distance from the middle (`vrZoomAbout_`), never under 5% of the
-  window's shorter side. On the canvas the zoom is set outright each frame,
-  `Viewport::Reset(Centre(), from · reach / reach then)`, so it is the ratio
-  since the press and does not drift. Begun over a window `ScalesItself` says
-  has its own scale (`DwUnder`, the same list that keeps the wheel from the
-  canvas), the middle is that window's -- a number line's at the laser's
-  height, since a window of several lines has rows -- and the window is given
-  `inject::Scroll(log(reach / last reach) / log(1.15))` with the pointer held
-  there: the wheel's own step, so the steps multiply up to the same ratio. The
-  arrow is drawn at the laser meanwhile, not at the held pointer.
+  `zoom` (both rays' `side`, controllers' buttons or hands' middle pinches,
+  aimed or not) hands over `spread`, the distance between the two rays'
+  origins, and `zoomX`/`zoomY`, the right's pixel when it `meets` the board's
+  plane (a hand always does, straight in), else the window's middle. Before
+  anything else, even an unaimed pointer, the app lets go, holds the pointer
+  there, and gives `inject::Scroll(log(spread / last spread) / log(1.15))` --
+  the wheel's own step, so the steps multiply up to the spread's ratio, and
+  whatever takes the wheel at that point takes the zoom. `spread` is never
+  under 2 cm. A side pressed while the other is held does not take `active`,
+  so when one lets go the pointer is still the first's, and the app presses
+  its right button again the frame after (the pointer jumping back first).
   The screen is placed 45 frames after the head is first tracked:
-  Virtual Desktop's first poses put it on the floor. A pinch is the thumb tip within 2 cm of the
-  index tip, let go beyond 3.5 cm. The screen is 49 cm ahead, its top 2 cm above
+  Virtual Desktop's first poses put it on the floor. The screen is 49 cm ahead, its top 2 cm above
   the eyes and 44 cm tall, as wide as the window's shape makes it (`screenWidth`, set
   each frame), turned only about the vertical. A ray meeting its plane below the
   bottom edge is not `aimed` unless pressing -- the hands at the keyboard.
@@ -1362,7 +1392,9 @@ shown. The canvas file records each window's points.
   canvas, so a recording keeps it.
 - **The room is the STAGE space** where the runtime has one (the boundary's
   floor, the same every session), else LOCAL; `RoomLasts` says which, and only
-  a lasting room's camera position is kept (`vrcamera x y z` in settings).
+  a lasting room's camera position is written (`vrcamera x y z` in settings).
+  Nothing reads it at the start: the smiley shows only once the camera is put
+  or matched in the session.
 - **The smiley** is a sphere impostor: a quad facing each eye, the ray through
   each pixel met with the sphere in its fragment shader, the face painted in the
   sphere's own coordinates as distances (eyes, glints, eyebrows, a smile arc and
@@ -1643,7 +1675,8 @@ handles sit inside the rim's grab band and clear of the transport.
 | `highlight.*` | Monokai colouring for a line of GLSL |
 | `ui.*`, `recent.*`, `settings.*` | the Escape menu; recent canvases; fullscreen |
 | `busy.*`, `logging.h` | the busy cursor; the log filter and `log::Catch` |
-| `touch.*`, `touch_win32.*`, `viewport.*` | multi-touch; the pan/zoom camera |
+| `touch.*`, `touch_win32.*`, `viewport.*` | multi-touch; the pan/zoom camera, its limits `kMinZoom` 0.1 and `kMaxZoom` 8 (theme.h) |
+| `wayback.h` | with nothing in the window, where the arrow to the nearest thing stands (raylib-free; `App::DrawWayBack`, from `ContentRects`, the list Home frames from) |
 | `filedialog_win32.*`, `process.*` | open/save dialogs; running a child process |
 | `claude.*`, `json.*`, `secret.*` | talking to the Claude API; JSON; keeping the key |
 | `conversation.*`, `chat.*` | a conversation with Claude; its window |

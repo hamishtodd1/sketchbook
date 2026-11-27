@@ -178,6 +178,9 @@ std::string ResolveAssetDir() {
 }  // namespace
 
 int main(int argc, char** argv) {
+  // Written as it happens even into a file, so a log can be read while the app
+  // runs rather than only once it has closed.
+  std::setvbuf(stderr, nullptr, _IONBF, 0);
   sb::crash::Install();
   const Args args = ParseArgs(argc, argv);
 

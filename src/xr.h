@@ -50,9 +50,12 @@ struct Pointer {
   // Where the other hand points, if it does.
   bool  otherAimed = false;
   float otherX = 0.0f, otherY = 0.0f;
-  // Both side buttons held, wherever the left hand is, with the right's laser
-  // on the screen's plane: a zoom, and the pointer is the right's.
+  // Both side buttons held, or both middle fingers on their thumbs: a zoom, by
+  // how far apart the hands are (`spread`, metres), about where the right
+  // points (`zoomX`, `zoomY`: its laser on the board, or straight in from it).
   bool  zoom = false;
+  float zoomX = 0.0f, zoomY = 0.0f;
+  float spread = 0.0f;
   // A solid a hand has hold of -- its index in what `SetSolids` was given, or
   // -1 -- and the turn the hand has given it. Holding one is not a click.
   int   grabbed = -1;
