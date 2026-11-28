@@ -237,7 +237,7 @@ bool App::DwUnder(Vector2 point, Rectangle* world, std::string* kind) {
   std::vector<Candidate> candidates(7);
   // Number lines are drawn over every display window (controls above displays).
   candidates[0].name = "number line";
-  axes_.Rects(viewport_, fonts_, &candidates[0].rects);
+  numberlines_.Rects(viewport_, fonts_, &candidates[0].rects);
   candidates[1].name = "space";
   spaces_.Rects(viewport_, fonts_, &candidates[1].rects);
   candidates[2].name = "volume";

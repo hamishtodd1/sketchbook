@@ -147,6 +147,9 @@ class Session {
   // Whether the room is the same from one session to the next (the headset's
   // stage), so a place in it is worth keeping.
   bool RoomLasts() const;
+  // Where the head is, in the screen's frame (x right, y up, z out of it,
+  // metres from its middle), and the screen's size in metres.
+  bool HeadOnScreen(float at[3], float size[2]) const;
   // Whether the headset's recentring moved the room since this was last asked,
   // carrying the camera to a new place in it -- once.
   bool TakeRoomMoved();

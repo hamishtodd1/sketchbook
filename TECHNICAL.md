@@ -982,7 +982,7 @@ editing a viz. After the first run the driver's cache makes a built-in about 2 m
   in as its one number, anything else as its parts (`PartsOf`); a drag still needs
   an array knob, so only a multivector can be dragged here yet. The space window
   used to accept `Tri` alone, fixed in C++ (`kPointType`) -- the drift again.
-- **Axis**: x is the value, y the same units upward from the line; the matrix
+- **Numberline**: x is the value, y the same units upward from the line; the matrix
   maps that to the *row's* clip space, and the viz draws with the viewport set to
   the row (flush the batch before changing it, restore after), which clips a
   marker off the end. The line keeps its chrome: ticks, labels, play button,
@@ -1007,10 +1007,40 @@ editing a viz. After the first run the driver's cache makes a built-in about 2 m
   the dw's own placement of the colour, since a flat draw has no depth test. The
   triangle's marker and the drag inside the triangle are the picker's own C++.
 
+### Declared windows
+
+- **The line** (`mathline` `Kind::Window`, `ParseWindowSigil`): hand-parsed
+  before tokenizing, like `Viz(...)`, since the name is in quotes -- name,
+  dimensions, then none, one or two `vec3(...)`/`Color(...)`. Blanked from the
+  shader and from a viz's programs, as the other sigils are.
+- **A box's** (`Program::declaredWindow`, `window_`, `windowLine_`): the first
+  such line. Dimensions other than 2 or 3, or a built-in's name, fail the
+  build on that line. `App::ShareAcrossCanvas` gathers them every frame, the
+  first of each name, into `Canvas::windows`, with `ChooseBackground` filling
+  colours not given (FNV-1a of the name for a hue; HSV 0.10/0.99 above, hue
+  +0.06 at 0.32/0.82 below; one given: it times 0.72 below); a change counts as
+  the canvas changing.
+- **A viz naming one** is known if the canvas declares it. `WindowKey` -- the
+  window's name and dimensions, or that it is not declared -- is part of a viz
+  box's import key, so it is built again when its window comes or changes; a
+  viz failing for want of its window keeps that key too (`CurrentKey`). Its
+  programs are lit (`vizglsl::Assemble`'s `lit`) where the window has depth.
+- **The window is a space window** (`SpaceWindow::dw`, the name: "Space",
+  "Spacetime" or a declared one; `SpacePanel::SetDeclared`). `Sync` asks, per
+  box, every window it could have -- its algebra's space, and each declared --
+  for the values with a viz there; a box changing algebra carries its Space or
+  Spacetime windows across first. A declared window draws no sky, walls or cut;
+  its background is `DrawRectangleGradientV` over the window, drawn into the
+  target before the view is narrowed. Flat (`Flat`): `CameraFor` gives an
+  orthographic camera straight down, `across` tall about (`panX`, `panY`); the
+  crop is `rlOrtho`/`MatrixOrtho`; a right-drag pans (`Turn`) and the wheel
+  zooms about the pointer. Saved as kind 2 on the `space` record, with the name
+  and the flat view after the rest.
+
 ### A viz of a function
 
 - Named by in and out: `FunctionType` / `FunctionTypeOf` (R, R2, R3, C); windows
-  per type in `FunctionWindows`; `sbShape` per window in `ShapeOf` (Axis 0, Plot 1,
+  per type in `FunctionWindows`; `sbShape` per window in `ShapeOf` (Numberline 0, Plot 1,
   Plane 2, Surface 3, Volume 4).
 - **Spliced into every box that defines a function of its type**
   (`VizzesSource`, `VizzesMain` in `mathprogram.cpp`). Every function and global
@@ -1095,13 +1125,21 @@ user's" and the fallback, so nothing flagged the contradiction. Rule: see
 
 ## Space and spacetime windows (`spacedw.*`)
 
-Four GPU lessons not to undo:
+GPU lessons not to undo:
 
 - **It draws multisampled**, into a 4x framebuffer resolved into the shared
   texture; a plain render texture gave every edge a staircase.
 - **One render target between all windows**, drawn into and blitted at once;
-  released when the last one goes, by hand. It is 16:9, the windows' shape, so
-  the projection needs no crop.
+  released when the last one goes, by hand. **It is the screen's size**
+  (`EnsureTarget`, made again when that changes -- a render's frame too), and
+  each window draws only its part inside the screen, where it is: viewport and
+  scissor that rectangle, and the projection the window's whole frustum cut
+  down to it (`rlFrustum` after `BeginMode3D`, which would otherwise take the
+  target's shape). The vizes are given the same cut-down `viewProj`, and that
+  rectangle's size and pointer. So a window is drawn at the pixels it is shown
+  at -- it was a 1024x576 target stretched, which went blocky zoomed in -- and a
+  corner zoomed in on costs a corner. Picking still uses the whole window's
+  view (`FrameFor`, `Project`).
 - **raylib frees a material's shader with its model.** The models share shaders
   (the sky's is swapped between two), so they are handed back the default shader
   before unloading, and the real ones are released once each.
@@ -1501,7 +1539,11 @@ handles sit inside the rim's grab band and clear of the transport.
 - **A capture does not auto-save**: a window popping up during a capture once took
   a stray keystroke, made it a box, and saved it over the canvas.
 - **Untitled canvases** live in `%APPDATA%/sketchbook/untitled`, named for when
-  they started; the file goes once Ctrl+S names it.
+  they started; the file goes once Ctrl+S names it. `Shutdown`, after the last
+  autosave, asks for a name for one still untitled (`filedialog::Save`) unless
+  it is empty (`ContentRects`); no name, and the file is removed -- which takes
+  it off the recent list too, since that leaves out files that are gone. Not
+  while autosave is off (a test run) or playing.
 - **Facts about the user, not a canvas**, live in `%APPDATA%/sketchbook`:
   `recent.txt` (written the moment a canvas opens or saves; missing files left
   out) and `settings.txt` (fullscreen, and the Escape menu's `loopvalues`,
@@ -1685,7 +1727,7 @@ handles sit inside the rim's grab band and clear of the transport.
 | `types/` | a supported type: `Clifford.*`, `Color.*`, `Complex.*`, `RealFunction.*`, `RealViz.*` (number line), `RealFunctionViz.*` (plot), `examples.h` |
 | `spacedw.*` | the space and spacetime windows |
 | `colordw.*` | the colour window: picker, cube, cylinder |
-| `shaderwindow.*`, `surfacedw.*`, `volumedw.*`, `turn.h` | pictures, surfaces, volumes (and which way a volume faces). A volume's middle is its function's `vec3` argument (`VolumePanel::PointOf`/`CentreOf`; `Kind::Point` with three components, a `uniform vec3`, starting at the origin), handed to the shader as `sbMid` and `sbHubZ`; the eye moves with it, so `Pan` (a left-drag: the pointer's pixels at the middle's depth, along the eye's right and up, the other way) leaves the edges where they are. The sphere is three great circles of 8% of the half-width; the Recentre button shows within 7 px of a projected edge and lingers 1.5 s. `volpan:dx,dy` in `--dev-keys` pans the first one |
+| `shaderwindow.*`, `surfacedw.*`, `volumedw.*`, `turn.h` | pictures, surfaces, volumes (and which way a volume faces). A volume's middle is its function's `vec3` argument (`VolumePanel::PointOf`/`CentreOf`; `Kind::Point` with three components, a `uniform vec3`, starting at the origin), handed to the shader as `sbMid` and `sbHubZ`; the eye moves with it, so `Pan` (a left-drag: the pointer's pixels at the middle's depth, along the eye's right and up, the other way) leaves the edges where they are. A right-drag turns it by `turn::About(look × move, 0.008 per pixel)` before its turn, `look` the window's +z or, in VR, the cube's middle (worked out from its window, out by half its edge and 2 cm) to `Session::HeadOnScreen` (`VolumePanel::SetViewer`, each frame). An argument's value is set on its one literal whatever line the box is read at (`SetComponentValues`). A pan is measured from where it began (`panFrom_`, `panMoved_`), and the middle is read from the literal, not the variable: the variable's numbers are traced back from the GPU a frame late, and a pan stepped from them was dragged back and jumped about. The sphere is three great circles of 8% of the half-width; the Recentre button shows within 7 px of a projected edge and lingers 1.5 s. `volpan:dx,dy` in `--dev-keys` pans the first one |
 | `media.*`, `video.*` | pictures and video as windows; the ffmpeg pipe |
 | `glslops.*` | the operator rewrite and the built-in overloads |
 | `compiler.*` | reading a driver's log |

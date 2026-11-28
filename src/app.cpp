@@ -65,8 +65,10 @@ bool App::Init(const std::string& assetDir, std::string* error) {
   chats_.SetCanvasViewer([this]() { return ViewCanvas(); });
   canvas_.example = ExampleSource();
   // A viz choosing an example is told where its window's walls are.
-  vizes_.SetExampleFrames([](const std::string& dw) {
-    return (dw == "Space" || dw == "Spacetime") ? SpacePanel::ExampleFrame() : VizFrame{};
+  vizes_.SetExampleFrames([this](const std::string& dw) {
+    bool declared = false;
+    for (const mathprogram::WindowDecl& w : canvas_.windows) declared = declared || w.name == dw;
+    return (dw == "Space" || dw == "Spacetime" || declared) ? SpacePanel::ExampleFrame() : VizFrame{};
   });
   chats_.SetPointedWindow([this](Rectangle* world, std::string* kind) {
     return DwUnder(devPointed_ ? devPointer_ : GetMousePosition(), world, kind);
@@ -86,7 +88,7 @@ bool App::Init(const std::string& assetDir, std::string* error) {
   viewport_.Reset({0.0f, 0.0f}, kDefaultZoom);
   // Everything docked under a box stacks in one column, each kind asking the
   // kinds above it how far down the column has already got.
-  plots_.SetAxes(&axes_);
+  plots_.SetAxes(&numberlines_);
   // And everything a box *makes* flanks it, in this order: right, left, right
   // below the first, left below the second. Each kind only has to know how many
   // slots the kinds before it have taken.
@@ -139,6 +141,7 @@ void App::StopVr() {
   if (inject::Held(inject::Which::Right)) inject::Button(false, inject::Which::Right);
   vrSideWasted_ = false;
   vrZooming_ = false;
+  volumes_.SetViewer({});
   vr_->Stop();
   vr_.reset();
   options_.vr = false;
@@ -167,6 +170,12 @@ void App::RememberVrCamera() {
 }
 
 void App::VrBeginFrame() {
+  // Dev: the mouse as `mouse:` keys put it, handed over where the headset's
+  // pointer is -- before anything reads the frame's input.
+  if (devMouse_) {
+    inject::Pointer(devMouseAt_.x, devMouseAt_.y);
+    inject::Button(devMouseDown_, inject::Which::Left);
+  }
   if (!vr_) return;
   if (vr_->Lost()) {
     TraceLog(LOG_WARNING, "VR: the headset's runtime ended it");
@@ -188,6 +197,12 @@ void App::VrBeginFrame() {
   xr::Pointer pointer;
   vr_->BeginFrame(GetScreenWidth(), GetScreenHeight(), &pointer);
   if (vr_->TakeRoomMoved()) RememberVrCamera();
+  // Where the eyes are, for turning a volume about a line across them.
+  VolumePanel::Viewer viewer;
+  viewer.seen = vr_->Running() && vr_->HeadOnScreen(viewer.head, viewer.size);
+  viewer.windowWidth = GetScreenWidth();
+  viewer.windowHeight = GetScreenHeight();
+  volumes_.SetViewer(viewer);
   vrPinched_ = pointer.pinched;
   vrPointer_ = pointer;
   // A hand holding one turns it.
@@ -379,6 +394,18 @@ void App::Shutdown() {
   cutFill_.Unload();
   // Before anything is released: writing the canvas down reads the boxes.
   FlushAutosave();
+  // **A canvas that never had a name asks for one on the way out**, and one not
+  // given a name is not kept: cancelling means it was never meant to be a file.
+  // An empty one goes without asking. Not in a test run, which saves nothing.
+  if (untitled_ && !passive_ && autosaveOn_ && !currentPath_.empty()) {
+    std::vector<Rectangle> anything;
+    ContentRects(&anything);
+    const std::string to = anything.empty() ? std::string() : filedialog::Save("canvas.sketch");
+    if (to.empty() || !SaveCanvas(to)) {
+      std::error_code ec;
+      std::filesystem::remove(currentPath_, ec);
+    }
+  }
   // The blocks go first, and by hand: a shader has to be released while the
   // graphics context still exists, and destructors run after it is gone.
   for (const std::unique_ptr<CodeBlock>& block : codeBlocks_) block->ReleaseGpu();
@@ -391,7 +418,7 @@ void App::Shutdown() {
   // And the shared render target, shaders and meshes behind the space windows.
   spaces_.ReleaseGpu();
   colours_.ReleaseGpu();
-  axes_.ReleaseGpu();
+  numberlines_.ReleaseGpu();
   plots_.ReleaseGpu();
   shaders_.ReleaseGpu();
   // The built-in vizes, which are boxes too, just not on this canvas.
@@ -431,7 +458,7 @@ Rectangle App::Footprint(const CodeBlock* block) {
 
   // The number lines docked under a box move with it and read as part of it,
   // so a box that clears the card but lands on the knobs has not cleared.
-  const Rectangle docks[] = {axes_.DockedBounds(block, viewport_, fonts_),
+  const Rectangle docks[] = {numberlines_.DockedBounds(block, viewport_, fonts_),
                              plots_.DockedBounds(block, viewport_, fonts_),
                              shaders_.DockedBounds(block, viewport_, fonts_),
                              colours_.DockedBounds(block, viewport_, fonts_),
@@ -573,7 +600,7 @@ void App::RemoveBlock(CodeBlock* block) {
     textDrag_ = TextDrag::None;
   }
   if (pull_.block == block) pull_ = Pull{};
-  axes_.Forget(block);
+  numberlines_.Forget(block);
   plots_.Forget(block);
   shaders_.Forget(block);
   colours_.Forget(block);
@@ -631,7 +658,7 @@ CodeBlock* App::NewBlockAtCentre() {
 
 std::vector<Rectangle> App::WindowRects() {
   std::vector<Rectangle> screen;
-  axes_.Rects(viewport_, fonts_, &screen);
+  numberlines_.Rects(viewport_, fonts_, &screen);
   plots_.Rects(viewport_, fonts_, &screen);
   shaders_.Rects(viewport_, fonts_, &screen);
   colours_.Rects(viewport_, fonts_, &screen);
@@ -708,7 +735,7 @@ void App::CentreOn(Rectangle world) {
 
 void App::ClearSelection() {
   for (const std::unique_ptr<CodeBlock>& block : codeBlocks_) block->SetSelected(false);
-  axes_.ClearSelection();
+  numberlines_.ClearSelection();
   plots_.ClearSelection();
   shaders_.ClearSelection();
   colours_.ClearSelection();
@@ -723,7 +750,7 @@ bool App::AnySelected() const {
   for (const std::unique_ptr<CodeBlock>& block : codeBlocks_) {
     if (block->Selected()) return true;
   }
-  return axes_.AnySelected() || plots_.AnySelected() || shaders_.AnySelected() ||
+  return numberlines_.AnySelected() || plots_.AnySelected() || shaders_.AnySelected() ||
          colours_.AnySelected() ||
          surfaces_.AnySelected() || volumes_.AnySelected() ||
          spaces_.AnySelected() || media_.AnySelected() || chats_.AnySelected();
@@ -733,7 +760,7 @@ bool App::SelectedRimAt(Vector2 point) {
   for (const std::unique_ptr<CodeBlock>& block : codeBlocks_) {
     if (block->Selected() && block->OnRim(point, viewport_, fonts_)) return true;
   }
-  return axes_.SelectedRimAt(point, viewport_, fonts_) ||
+  return numberlines_.SelectedRimAt(point, viewport_, fonts_) ||
          plots_.SelectedRimAt(point, viewport_, fonts_) ||
          shaders_.SelectedRimAt(point, viewport_, fonts_) ||
          colours_.SelectedRimAt(point, viewport_, fonts_) ||
@@ -744,7 +771,7 @@ bool App::SelectedRimAt(Vector2 point) {
 }
 
 void App::DeleteSelection() {
-  axes_.DeleteSelection();
+  numberlines_.DeleteSelection();
   plots_.DeleteSelection();
   shaders_.DeleteSelection();
   colours_.DeleteSelection();
@@ -846,7 +873,7 @@ void App::HandleSelection() {
     media_.SetSelectionAbsorbed(absorbing);
     chats_.SetSelectionAbsorbed(absorbing);
     if (!absorbing) {
-      axes_.MoveSelection(delta);
+      numberlines_.MoveSelection(delta);
       plots_.MoveSelection(delta);
       shaders_.MoveSelection(delta);
       colours_.MoveSelection(delta);
@@ -882,7 +909,7 @@ void App::HandleSelection() {
     for (const std::unique_ptr<CodeBlock>& block : codeBlocks_) {
       if (block->Selected()) selectionFrom_.emplace_back(block.get(), block->WorldPosition());
     }
-    axes_.BeginSelectionDrag();
+    numberlines_.BeginSelectionDrag();
     plots_.BeginSelectionDrag();
     shaders_.BeginSelectionDrag();
     colours_.BeginSelectionDrag();
@@ -921,7 +948,7 @@ void App::HandleSelection() {
         // is part of the shape, so what is caught is what you watched yourself
         // circle rather than what a chord would have caught.
         const std::vector<Vector2> loop = ClosedLasso(lasso_);
-        axes_.SelectWithin(loop, viewport_, fonts_);
+        numberlines_.SelectWithin(loop, viewport_, fonts_);
         plots_.SelectWithin(loop, viewport_, fonts_);
         shaders_.SelectWithin(loop, viewport_, fonts_);
         colours_.SelectWithin(loop, viewport_, fonts_);
@@ -1094,7 +1121,7 @@ std::vector<Vector2> App::WindowsOf(const CodeBlock* block, const std::string& n
   Vector2              at{};
   // A shared value's windows are its home box's windows.
   block = HomeOf(const_cast<CodeBlock*>(block), name);
-  if (axes_.MarkerFor(block, name, viewport_, fonts_, &at)) found.push_back(at);
+  if (numberlines_.MarkerFor(block, name, viewport_, fonts_, &at)) found.push_back(at);
   if (plots_.MarkerFor(block, name, viewport_, fonts_, &at)) found.push_back(at);
   return found;
 }
@@ -1288,6 +1315,17 @@ void App::DevKeysStep() {
     }
     // Dev: the first volume's cloud panned by (dx, dy) pixels, as a left-drag
     // would, its marker left showing.
+    // Dev: the mouse put at (x, y) with its left button down or not, from the
+    // next frame on, as a hand on it would.
+    else if (key == "mouse:off") {
+      if (devMouseDown_) inject::Button(false, inject::Which::Left);
+      devMouse_ = devMouseDown_ = false;
+    } else if (key.rfind("mouse:", 0) == 0) {
+      int down = 0;
+      std::sscanf(key.c_str() + 6, "%f,%f,%d", &devMouseAt_.x, &devMouseAt_.y, &down);
+      devMouseDown_ = down != 0;
+      devMouse_ = true;
+    }
     else if (key.rfind("volpan:", 0) == 0) {
       float dx = 0.0f, dy = 0.0f;
       std::sscanf(key.c_str() + 7, "%f,%f", &dx, &dy);
@@ -1400,11 +1438,11 @@ void App::SetFullscreen(bool on) {
 }
 
 bool App::FindPullable(Vector2 at, Pull* out) {
-  AxisRef   ref;
+  NumberlineRef   ref;
   bool      field = false;
   Rectangle window{};
-  if (axes_.VizUnder(at, viewport_, fonts_, &ref, &field, &window)) {
-    *out = Pull{PullFrom::Axis, ref.block, ref.name, field, window};
+  if (numberlines_.VizUnder(at, viewport_, fonts_, &ref, &field, &window)) {
+    *out = Pull{PullFrom::Numberline, ref.block, ref.name, field, window};
     return true;
   }
   if (PointRef point; spaces_.VizUnder(at, viewport_, fonts_, &point, &window)) {
@@ -1505,8 +1543,8 @@ bool App::HandlePull() {
     // panel exactly as any window picked up by its rim would be -- which is what
     // makes the drop onto another window a merge without anything new.
     bool began = false;
-    if (pull_.from == PullFrom::Axis) {
-      began = axes_.BeginPullOut(pull_.block, pull_.name, at, viewport_, pull_.field);
+    if (pull_.from == PullFrom::Numberline) {
+      began = numberlines_.BeginPullOut(pull_.block, pull_.name, at, viewport_, pull_.field);
     } else if (pull_.from == PullFrom::Space) {
       began = spaces_.BeginPullOut(pull_.block, pull_.name, at, viewport_);
     } else if (pull_.from == PullFrom::Plot) {
@@ -1533,7 +1571,7 @@ bool App::HandlePull() {
         CheckCollisionPointRec(points[holding].position, found.window)) {
       // Whatever the holding finger's emulated press had started on a handle is
       // undone: it was holding the window, not moving a value.
-      axes_.AbandonDrag();
+      numberlines_.AbandonDrag();
       found.byFinger = true;
       found.finger = points[fresh].id;
       pull_ = found;
@@ -1611,7 +1649,7 @@ bool App::HandleCompose() {
 
     // Held means frozen: whatever else would have moved these values does not
     // get the chance to.
-    axes_.AbandonDrag();
+    numberlines_.AbandonDrag();
 
     // Asked before the contacts are counted, so that losing one at the very
     // moment they met still counts as having met.
@@ -1637,9 +1675,9 @@ bool App::HandleCompose() {
   CodeBlock*  block = nullptr;
   std::string names[2];
   for (int i = 0; i < 2; ++i) {
-    AxisRef  marker;
+    NumberlineRef  marker;
     CurveRef curve;
-    if (axes_.ValueAt(points[i].position, viewport_, fonts_, &marker)) {
+    if (numberlines_.ValueAt(points[i].position, viewport_, fonts_, &marker)) {
       block = (block == nullptr) ? marker.block : block;
       if (marker.block != block) return false;
       names[i] = marker.name;
@@ -1659,7 +1697,7 @@ bool App::HandleCompose() {
 
   // Whatever one finger had started doing to a handle is undone: it had not
   // chosen anything yet, and what the two fingers mean is something else.
-  axes_.AbandonDrag();
+  numberlines_.AbandonDrag();
 
   compose_ = Compose::Holding;
   composeBlock_ = block;
@@ -1689,7 +1727,7 @@ void App::DrawCompose() {
   const Vector2 ends[2] = {composeAt_[0], composeAt_[1]};
   for (int i = 0; i < 2; ++i) {
     Vector2 from{};
-    if (!axes_.MarkerFor(composeBlock_, composeNames_[i], viewport_, fonts_, &from) &&
+    if (!numberlines_.MarkerFor(composeBlock_, composeNames_[i], viewport_, fonts_, &from) &&
         !plots_.MarkerFor(composeBlock_, composeNames_[i], viewport_, fonts_, &from)) {
       continue;
     }
@@ -1770,7 +1808,7 @@ void App::DrawSampleLink() {
     bool    have[2] = {false, false};
     for (int end = 0; end < 2; ++end) {
       const bool output = (end == 1);
-      have[end] = axes_.SampleMarker(block.get(), lit, output, viewport_, fonts_, &ends[end]) ||
+      have[end] = numberlines_.SampleMarker(block.get(), lit, output, viewport_, fonts_, &ends[end]) ||
                   spaces_.SampleMarker(block.get(), lit, output, viewport_, fonts_, &ends[end]);
     }
     if (!have[0] && !have[1]) continue;
@@ -1852,7 +1890,7 @@ bool App::DrawWiring(const ActiveValue& active) {
   // and the boxes would land on top of the very markers they are wired to.
   const Rectangle card = active.block->Measure(viewport_, fonts_).rect;
   float           baseY = card.y + card.height;
-  for (const Rectangle& docked : {axes_.DockedBounds(active.block, viewport_, fonts_),
+  for (const Rectangle& docked : {numberlines_.DockedBounds(active.block, viewport_, fonts_),
                                   plots_.DockedBounds(active.block, viewport_, fonts_)}) {
     if (docked.height > 0.0f) baseY = std::max(baseY, docked.y + docked.height);
   }
@@ -2055,7 +2093,7 @@ void App::FurnishSlide(Vector2 centre, const std::string& title,
 // Everything on the canvas, where it is on screen (much of it off the edges).
 void App::ContentRects(std::vector<Rectangle>* out) {
   std::vector<Rectangle>& rects = *out;
-  axes_.Rects(viewport_, fonts_, &rects);
+  numberlines_.Rects(viewport_, fonts_, &rects);
   plots_.Rects(viewport_, fonts_, &rects);
   shaders_.Rects(viewport_, fonts_, &rects);
   colours_.Rects(viewport_, fonts_, &rects);
@@ -2172,8 +2210,23 @@ void App::ShareAcrossCanvas() {
   // And which types anything can draw, which decides whose loop passes are kept.
   std::set<std::string> drawable = vizes_.DrawnTypes();
 
+  // And the windows the boxes declare, the first of each name, with their
+  // backgrounds chosen where they were not given.
+  std::vector<mathprogram::WindowDecl> windows;
+  for (const std::unique_ptr<CodeBlock>& block : codeBlocks_) {
+    const mathprogram::WindowDecl* declared = block->Program().declaredWindow();
+    if (declared == nullptr) continue;
+    if (std::any_of(windows.begin(), windows.end(),
+                    [&](const mathprogram::WindowDecl& w) { return w.name == declared->name; })) {
+      continue;
+    }
+    windows.push_back(*declared);
+    mathprogram::ChooseBackground(&windows.back());
+  }
+
   // Nothing any box offers has changed -- the answer nearly every frame.
-  if (now != sharedFrom_ || drawnWith != canvas_.functionVizes || drawable != canvas_.drawnTypes) {
+  if (now != sharedFrom_ || drawnWith != canvas_.functionVizes || drawable != canvas_.drawnTypes ||
+      windows != canvas_.windows) {
     sharedFrom_ = std::move(now);
     std::vector<const mathprogram::Program*> programs;
     programs.reserve(sharedFrom_.size());
@@ -2181,6 +2234,8 @@ void App::ShareAcrossCanvas() {
     canvas_ = mathprogram::Gather(programs);
     canvas_.functionVizes = std::move(drawnWith);
     canvas_.drawnTypes = std::move(drawable);
+    canvas_.windows = std::move(windows);
+    spaces_.SetDeclared(canvas_.windows);
     canvas_.example = ExampleSource();
 
     // Only a box whose share of it changed is built again, and a build that
@@ -2212,7 +2267,7 @@ void App::SelectWithinWorld(Rectangle worldRect) {
   // machinery rather than growing a second way of asking the same question.
   const std::vector<Vector2> loop = {topLeft, {bottomRight.x, topLeft.y}, bottomRight,
                                      {topLeft.x, bottomRight.y}};
-  axes_.SelectWithin(loop, viewport_, fonts_);
+  numberlines_.SelectWithin(loop, viewport_, fonts_);
   plots_.SelectWithin(loop, viewport_, fonts_);
   shaders_.SelectWithin(loop, viewport_, fonts_);
   colours_.SelectWithin(loop, viewport_, fonts_);
@@ -2245,7 +2300,7 @@ void App::ThrowAwaySlide(Rectangle bounds, float shift) {
       const Vector2 at = block->WorldPosition();
       block->SetWorldPosition({at.x - shift, at.y});
     }
-    axes_.BeginSelectionDrag();
+    numberlines_.BeginSelectionDrag();
     plots_.BeginSelectionDrag();
     shaders_.BeginSelectionDrag();
     colours_.BeginSelectionDrag();
@@ -2254,7 +2309,7 @@ void App::ThrowAwaySlide(Rectangle bounds, float shift) {
     spaces_.BeginSelectionDrag();
     media_.BeginSelectionDrag();
     chats_.BeginSelectionDrag();
-    axes_.MoveSelection({-shift, 0.0f});
+    numberlines_.MoveSelection({-shift, 0.0f});
     plots_.MoveSelection({-shift, 0.0f});
     shaders_.MoveSelection({-shift, 0.0f});
     colours_.MoveSelection({-shift, 0.0f});
@@ -2292,7 +2347,7 @@ bool App::HandleTextGesture() {
       // the pointer and is dropped wherever the button comes up. A name shared
       // from another box comes out as its home box's value, since that is where
       // its window is.
-      axes_.BeginPullOut(HomeOf(textBlock_, pullName_), pullName_, pointer, viewport_);
+      numberlines_.BeginPullOut(HomeOf(textBlock_, pullName_), pullName_, pointer, viewport_);
       textBlock_->SelectNone();
       textDrag_ = TextDrag::None;
       textBlock_ = nullptr;
@@ -2625,8 +2680,8 @@ void App::Update() {
   if (canvasActive && textDrag_ != TextDrag::None) consumed = HandleTextGesture();
   if (canvasActive && !consumed && dragBlock_ != nullptr) consumed = HandleBlockDrag();
   if (canvasActive && !consumed && media_.Busy()) consumed = media_.HandleInput(viewport_);
-  if (canvasActive && !consumed && axes_.Dragging()) {
-    consumed = axes_.HandleInput(viewport_, fonts_, codeBlocks_);
+  if (canvasActive && !consumed && numberlines_.Dragging()) {
+    consumed = numberlines_.HandleInput(viewport_, fonts_, codeBlocks_);
   }
   if (canvasActive && !consumed && plots_.Dragging()) {
     consumed = plots_.HandleInput(viewport_, fonts_);
@@ -2673,7 +2728,7 @@ void App::Update() {
   if (canvasActive && !consumed) consumed = HandleBlockDrag();
   // After the rim, so grabbing the edge of a box still moves it.
   if (canvasActive && !consumed) consumed = HandleTextGesture();
-  if (canvasActive && !consumed) consumed = axes_.HandleInput(viewport_, fonts_, codeBlocks_);
+  if (canvasActive && !consumed) consumed = numberlines_.HandleInput(viewport_, fonts_, codeBlocks_);
   if (canvasActive && !consumed) consumed = plots_.HandleInput(viewport_, fonts_);
   if (canvasActive && !consumed) consumed = shaders_.HandleInput(viewport_, fonts_);
   if (canvasActive && !consumed) consumed = colours_.HandleInput(viewport_, fonts_);
@@ -2772,7 +2827,7 @@ void App::Update() {
   // asking for one simply gets the new one.
   vizes_.Sync(codeBlocks_, canvas_.signature);
 
-  bool shapesChanged = axes_.Sync(codeBlocks_);
+  bool shapesChanged = numberlines_.Sync(codeBlocks_);
   shapesChanged = plots_.Sync(codeBlocks_) || shapesChanged;
   shapesChanged = shaders_.Sync(codeBlocks_) || shapesChanged;
   shapesChanged = colours_.Sync(codeBlocks_) || shapesChanged;
@@ -2810,7 +2865,7 @@ void App::Update() {
   bool held = lassoActive_ || selectionDrag_ || compose_ != Compose::None ||
               pull_.from != PullFrom::None || fingerCarry_ ||
               textDrag_ != TextDrag::None || dragBlock_ != nullptr || Gripping() ||
-              (media_.Busy() && !media_.Editing()) || chats_.Busy() || axes_.Dragging() ||
+              (media_.Busy() && !media_.Editing()) || chats_.Busy() || numberlines_.Dragging() ||
               plots_.Dragging() ||
               shaders_.Dragging() || colours_.Dragging() || surfaces_.Dragging() ||
               surfaces_.Orbiting() ||
@@ -2847,7 +2902,7 @@ void App::Update() {
     const CodeBlock* onBlock = nullptr;
     int              onSample = -1;
     const Vector2    pointer = hover::Pointer();
-    if (axes_.SampleUnder(pointer, viewport_, fonts_, &onBlock, &onSample) ||
+    if (numberlines_.SampleUnder(pointer, viewport_, fonts_, &onBlock, &onSample) ||
         spaces_.SampleUnder(pointer, viewport_, fonts_, &onBlock, &onSample)) {
       if (onBlock != nullptr) onBlock->SetSampleHover(onSample);
     }
@@ -2855,7 +2910,7 @@ void App::Update() {
 
   std::vector<ActiveValue> active;
   if (canvasActive) {
-    axes_.ActiveVariables(viewport_, fonts_, &active);
+    numberlines_.ActiveVariables(viewport_, fonts_, &active);
     plots_.ActiveVariables(viewport_, fonts_, &active);
     shaders_.ActiveVariables(viewport_, fonts_, &active);
     colours_.ActiveVariables(viewport_, fonts_, &active);
@@ -2879,7 +2934,7 @@ void App::Update() {
     Vector2 at{};
     // Every window that stands for a value is asked, so that pointing at a name
     // is two-way for every kind of value rather than only the ones asked first.
-    if (axes_.MarkerFor(block, name, viewport_, fonts_, &at) ||
+    if (numberlines_.MarkerFor(block, name, viewport_, fonts_, &at) ||
         plots_.MarkerFor(block, name, viewport_, fonts_, &at) ||
         colours_.MarkerFor(block, name, viewport_, fonts_, &at) ||
         spaces_.MarkerFor(block, name, viewport_, fonts_, &at) ||
@@ -2905,7 +2960,7 @@ void App::Update() {
   // Pointing at the bare part of a number line is an offer to put a value into
   // the box that axis belongs to. The box answers by blinking a caret where the
   // declaration would land, so the click has somewhere visible to be aimed.
-  const CodeBlock* insertInto = canvasActive ? axes_.InsertTarget(viewport_, fonts_) : nullptr;
+  const CodeBlock* insertInto = canvasActive ? numberlines_.InsertTarget(viewport_, fonts_) : nullptr;
 
   // **A shared thing is one thing wherever it is used.** Whatever is lit in its
   // home box is lit in every box that uses it too, wired from the same window --
@@ -2932,7 +2987,7 @@ void App::Update() {
   for (ActiveValue& value : active) value.wired = CanWire(value);
   active_ = active;
   // Every window showing one of them blinks it, wherever it was lit from.
-  axes_.SetLit(active_);
+  numberlines_.SetLit(active_);
   plots_.SetLit(active_);
   colours_.SetLit(active_);
   spaces_.SetLit(active_);
@@ -2963,7 +3018,7 @@ void App::Update() {
     if (DwUnder(GetMousePosition(), &under, &kind)) ownWheel = ownWheel || ScalesItself(kind);
   }
   viewport_.Update(canvasActive, !consumed, canvasActive && !ownWheel && !Gripping(),
-                   !axes_.Scrolling() && !spaces_.Orbiting() && !surfaces_.Orbiting() &&
+                   !numberlines_.Scrolling() && !spaces_.Orbiting() && !surfaces_.Orbiting() &&
                        !volumes_.Orbiting() && !colours_.Orbiting(),
                    onSlide);
   if (const int swipe = viewport_.TakeSwipe(); swipe != 0) {
@@ -2982,7 +3037,7 @@ void App::Update() {
   constexpr double kGridLinger = 0.5;
   constexpr float  kGridFadeSeconds = 0.16f;
   const bool carrying = (dragBlock_ != nullptr && dragBlockMoved_) ||
-                        (selectionDrag_ && selectionMoved_) || axes_.Carrying() ||
+                        (selectionDrag_ && selectionMoved_) || numberlines_.Carrying() ||
                         plots_.Carrying() || shaders_.Carrying() || colours_.Carrying() ||
                         surfaces_.Carrying() ||
                         volumes_.Carrying() || spaces_.Carrying() ||
@@ -3026,7 +3081,7 @@ void App::Draw() {
   DrawCut();
 
   // Selected windows wear their rim whether or not they are being pointed at.
-  axes_.DrawSelectionRims(viewport_, fonts_);
+  numberlines_.DrawSelectionRims(viewport_, fonts_);
   plots_.DrawSelectionRims(viewport_, fonts_);
   shaders_.DrawSelectionRims(viewport_, fonts_);
   colours_.DrawSelectionRims(viewport_, fonts_);
@@ -3044,7 +3099,7 @@ void App::Draw() {
   DrawWayBack();
 
   // Carrying a window brings up the one place it can be thrown away.
-  if (dragBlockMoved_ || selectionMoved_ || axes_.Carrying() || plots_.Carrying() ||
+  if (dragBlockMoved_ || selectionMoved_ || numberlines_.Carrying() || plots_.Carrying() ||
       shaders_.Carrying() || colours_.Carrying() || surfaces_.Carrying() ||
       volumes_.Carrying() ||
       spaces_.Carrying() || media_.Carrying() || chats_.Carrying()) {
@@ -3112,7 +3167,7 @@ void App::DrawCanvas(bool look) {
   // only shows something, so a knob is never hidden behind a picture. Input
   // already asks it first (Update, DwUnder), so what is seen on top is what a
   // press reaches.
-  axes_.Draw(viewport_, fonts_, vizes_);
+  numberlines_.Draw(viewport_, fonts_, vizes_);
   if (!look) {
     for (Resizable* panel : Resizables()) {
       for (int i = 0; i < panel->GripCount(); ++i) {
@@ -3307,16 +3362,16 @@ void App::WriteCanvas(std::ostream& file, const std::string& path, bool withView
     return -1;
   };
 
-  for (const NumberLine& line : axes_.Lines()) {
+  for (const NumberLine& line : numberlines_.Lines()) {
     file << "axis " << (line.docked ? 1 : 0) << " " << line.worldPos.x << " " << line.worldPos.y
          << " " << line.centre << " " << line.span << " " << indexOf(line.dock) << " "
          << line.size << " " << line.looseWidth << "\n";
-    for (const AxisRef& ref : line.refs) {
+    for (const NumberlineRef& ref : line.refs) {
       file << "ref " << indexOf(ref.block) << " " << ref.name << "\n";
     }
     // A field is on a row the same way a value is, and a row two of them were
     // merged onto has to come back merged.
-    for (const AxisRef& ref : line.fields) {
+    for (const NumberlineRef& ref : line.fields) {
       file << "field " << indexOf(ref.block) << " " << ref.name << "\n";
     }
   }
@@ -3354,11 +3409,17 @@ void App::WriteCanvas(std::ostream& file, const std::string& path, bool withView
   // Where you were looking from is part of what you set up, so the orbit is
   // saved with the window.
   for (const SpaceWindow& window : spaces_.Windows()) {
-    file << "space " << (window.kind == SpaceKind::Space ? 0 : 1) << " "
-         << (window.docked ? 1 : 0) << " " << window.worldPos.x << " " << window.worldPos.y
-         << " " << indexOf(window.dock) << " " << window.yaw << " " << window.pitch << " "
-         << window.dist << " " << (window.cullOutside ? 1 : 0) << " " << (window.home ? 1 : 0)
-         << " " << window.size << "\n";
+    // Space 0, Spacetime 1, and a declared window 2, its name and a flat one's
+    // view after the rest.
+    const int kind = window.dw == "Space" ? 0 : window.dw == "Spacetime" ? 1 : 2;
+    file << "space " << kind << " " << (window.docked ? 1 : 0) << " " << window.worldPos.x << " "
+         << window.worldPos.y << " " << indexOf(window.dock) << " " << window.yaw << " "
+         << window.pitch << " " << window.dist << " " << (window.cullOutside ? 1 : 0) << " "
+         << (window.home ? 1 : 0) << " " << window.size;
+    if (kind == 2) {
+      file << " " << window.dw << " " << window.panX << " " << window.panY << " " << window.across;
+    }
+    file << "\n";
     // Which points it holds, since a point can have been pulled out of its box's
     // window or merged into another box's.
     for (const PointRef& ref : window.refs) {
@@ -3490,6 +3551,8 @@ bool App::ReadCanvas(std::istream& file, const std::string& path, bool restoring
   };
   struct LoadedSpace {
     int     kind = 0;
+    std::string dw;
+    float   panX = 0.0f, panY = 0.0f, across = 6.0f;
     float   size = 1.0f;
     bool    docked = true;
     Vector2 worldPos{};
@@ -3501,7 +3564,7 @@ bool App::ReadCanvas(std::istream& file, const std::string& path, bool restoring
     bool    home = true;
     std::vector<std::pair<int, std::string>> points;
   };
-  struct LoadedAxis {
+  struct LoadedNumberline {
     bool                                     docked = true;
     float                                    size = 1.0f;
     float                                    looseWidth = 0.0f;
@@ -3523,7 +3586,7 @@ bool App::ReadCanvas(std::istream& file, const std::string& path, bool restoring
   };
 
   std::vector<LoadedBlock>  blocks;
-  std::vector<LoadedAxis>   axes;
+  std::vector<LoadedNumberline>   axes;
   std::vector<LoadedPlot>   plots;
   std::vector<LoadedShader> shaderViews;
   std::vector<std::pair<int, ColorView>> colourViews;
@@ -3711,6 +3774,7 @@ bool App::ReadCanvas(std::istream& file, const std::string& path, bool restoring
       if (!(stream >> home)) home = 1;
       window.home = (home != 0);
       if (!(stream >> window.size)) window.size = 1.0f;
+      if (window.kind == 2) stream >> window.dw >> window.panX >> window.panY >> window.across;
       spaceWindows.push_back(window);
     } else if (keyword == "point" && !spaceWindows.empty()) {
       int         index = -1;
@@ -3720,7 +3784,7 @@ bool App::ReadCanvas(std::istream& file, const std::string& path, bool restoring
     } else if (keyword == "end") {
       inBlock = false;
     } else if (keyword == "axis") {
-      LoadedAxis axis;
+      LoadedNumberline axis;
       int docked = 1;
       stream >> docked >> axis.worldPos.x >> axis.worldPos.y >> axis.centre >> axis.span >>
           axis.dock;
@@ -3773,7 +3837,7 @@ bool App::ReadCanvas(std::istream& file, const std::string& path, bool restoring
   composeBlock_ = nullptr;
 
   slides_.Reset();
-  axes_.Clear();
+  numberlines_.Clear();
   plots_.Clear();
   shaders_.Clear();
   colours_.Clear();
@@ -3923,7 +3987,7 @@ bool App::ReadCanvas(std::istream& file, const std::string& path, bool restoring
   previous.clear();
 
   std::vector<NumberLine> lines;
-  for (const LoadedAxis& loaded : axes) {
+  for (const LoadedNumberline& loaded : axes) {
     NumberLine line;
     line.docked = loaded.docked;
     line.size = loaded.size;
@@ -3947,7 +4011,7 @@ bool App::ReadCanvas(std::istream& file, const std::string& path, bool restoring
     if (!line.fields.empty()) line.framed = true;
     if (!line.refs.empty() || !line.fields.empty()) lines.push_back(std::move(line));
   }
-  axes_.Adopt(std::move(lines));
+  numberlines_.Adopt(std::move(lines));
 
   std::vector<Plot> curves;
   for (const LoadedPlot& loaded : plots) {
@@ -4025,7 +4089,10 @@ bool App::ReadCanvas(std::istream& file, const std::string& path, bool restoring
   for (const LoadedSpace& loaded : spaceWindows) {
     if (loaded.block < 0 || loaded.block >= static_cast<int>(codeBlocks_.size())) continue;
     SpaceWindow window;
-    window.kind = (loaded.kind == 0) ? SpaceKind::Space : SpaceKind::Spacetime;
+    window.dw = loaded.kind == 0 ? "Space" : loaded.kind == 1 ? "Spacetime" : loaded.dw;
+    window.panX = loaded.panX;
+    window.panY = loaded.panY;
+    window.across = loaded.across;
     window.dock = codeBlocks_[static_cast<std::size_t>(loaded.block)].get();
     window.docked = loaded.docked;
     window.worldPos = loaded.worldPos;

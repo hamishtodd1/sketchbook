@@ -81,7 +81,8 @@ it, then use the arrow keys.
 | `Esc` | The menu, in two columns when there is room: canvases (new, recent, save, open, insert) and slides; then a conversation with Claude, recording and its camera and microphone, how boxes read, the API key, fullscreen and VR |
 
 Canvases save themselves as you work. A canvas that never came from a file is
-given one under `%APPDATA%/sketchbook/untitled`; `Ctrl`+`S` gives it a name. The
+given one under `%APPDATA%/sketchbook/untitled`; `Ctrl`+`S` gives it a name, and
+closing the app on it asks for one (cancel, and it is not kept). The
 format is plain text, one record per line, so a canvas diffs and merges like
 source.
 

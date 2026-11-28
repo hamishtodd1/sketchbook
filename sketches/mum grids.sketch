@@ -77,7 +77,6 @@ block 672.672 576.576 7.35982 0 0 0 0 0 0 8
 >     return ret;
 > }
 val randAt:i -0.4006
-val whole:i -0.4006
 val sq:toSquare -0.1229
 val whole:fragPos.x -3.50626
 val whole:fragPos.y 0.227003
@@ -153,23 +152,11 @@ block 1768.17 768.768 26 0 0 0 0 0 0 11
 > 
 >   return onGridLine ? vec3(0.) : val;
 > }
-val rotate45:p.x -0.178985
-val unrotate45:p.x -0.178985
-val mrh:p.x -0.178985
-val rotate45:p.y -0.11841
-val unrotate45:p.y -0.11841
-val mrh:p.y -0.11841
-val rotate45:p.x -0.178985
-val unrotate45:p.x -0.178985
-val mrh:p.x -0.178985
-val rotate45:p.y -0.11841
-val unrotate45:p.y -0.11841
-val mrh:p.y -0.11841
 val rotate45:p.x -2.21833
-val unrotate45:p.x -2.21833
-val mrh:p.x -2.21833
 val rotate45:p.y -0.00100148
+val unrotate45:p.x -2.21833
 val unrotate45:p.y -0.00100148
+val mrh:p.x -2.21833
 val mrh:p.y -0.00100148
 end
 axis 0 3151.95 1691.29 -0.529788 44.9405 0 1 0
@@ -181,9 +168,9 @@ ref 2 mrh:m
 ref 2 mrh:lineWidth
 ref 2 rotate45:s
 ref 2 unrotate45:s
+ref 2 mrh:offset
 axis 1 0 0 -0.335128 2.84654 0 1 0
 ref 0 randAt:i
-ref 0 whole:i
 ref 0 whole:t
 ref 0 whole:side
 ref 0 sq:toSquare
@@ -191,6 +178,7 @@ axis 1 0 0 0.429663 0.165248 1 1 0
 ref 1 simpleExp:s
 ref 1 simpleExp:m
 ref 1 cheapNormalize:sn
+ref 1 simpleExp:m#2
 axis 1 0 0 0 4 0 1 0
 field 0 sq
 axis 0 3536.33 1691.29 0.6037 4 2 1 0

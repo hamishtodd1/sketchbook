@@ -94,7 +94,7 @@ float ExampleReal(std::string_view name) {
 }  // namespace types
 
 // ------------------------------------------------------------- the number line
-const mathprogram::Variable* AxisPanel::Resolve(const AxisRef& ref) const {
+const mathprogram::Variable* NumberlinePanel::Resolve(const NumberlineRef& ref) const {
   if (ref.block == nullptr) return nullptr;
   return ref.block->FindVariable(ref.name);
 }
@@ -103,7 +103,7 @@ namespace {
 
 }  // namespace
 
-void AxisPanel::EnsureField() const {
+void NumberlinePanel::EnsureField() const {
   if (haveField_) return;
   // One white pixel, stretched across the row. Everything about how the field
   // looks is in the box's own shader; this only exists so that the texture
@@ -114,14 +114,14 @@ void AxisPanel::EnsureField() const {
   haveField_ = true;
 }
 
-VizPane* AxisPanel::PaneFor(std::size_t index) const {
+VizPane* NumberlinePanel::PaneFor(std::size_t index) const {
   if (index >= lines_.size()) return nullptr;
   const NumberLine& line = lines_[index];
   if (line.id == 0) line.id = nextId_++;
   return &panes_[line.id];
 }
 
-VizFrame AxisPanel::FrameFor(std::size_t index, const Viewport& viewport, FontStore& fonts,
+VizFrame NumberlinePanel::FrameFor(std::size_t index, const Viewport& viewport, FontStore& fonts,
                              Vector2 pointer) const {
   const NumberLine& line = lines_[index];
   const Rectangle   row = RectFor(index, viewport, fonts);
@@ -152,7 +152,7 @@ VizFrame AxisPanel::FrameFor(std::size_t index, const Viewport& viewport, FontSt
   return frame;
 }
 
-Vector2 AxisPanel::ScreenOf(std::size_t index, Vector3 at, const Viewport& viewport,
+Vector2 NumberlinePanel::ScreenOf(std::size_t index, Vector3 at, const Viewport& viewport,
                             FontStore& fonts) const {
   const NumberLine& line = lines_[index];
   const Rectangle   row = RectFor(index, viewport, fonts);
@@ -162,7 +162,7 @@ Vector2 AxisPanel::ScreenOf(std::size_t index, Vector3 at, const Viewport& viewp
           row.y + row.height * 0.58f - at.y * unit};
 }
 
-const AxisRef* AxisPanel::NearestAt(std::size_t index, Vector2 point, bool freeOnly,
+const NumberlineRef* NumberlinePanel::NearestAt(std::size_t index, Vector2 point, bool freeOnly,
                                     const Viewport& viewport, FontStore& fonts) const {
   const VizPane* pane = PaneFor(index);
   if (pane == nullptr) return nullptr;
@@ -171,7 +171,7 @@ const AxisRef* AxisPanel::NearestAt(std::size_t index, Vector2 point, bool freeO
   const float       reach = kGrabRadius * row.height / kRowHeight;
   const auto accept = [&](const VizItem& one) {
     if (one.sample >= 0 || one.pass >= 0) return false;
-    const AxisRef ref{one.block, one.name};
+    const NumberlineRef ref{one.block, one.name};
     const mathprogram::Variable* variable = Resolve(ref);
     // A derived marker is read-only, so there is nothing there to take hold of
     // -- but there is still something there to point at.
@@ -196,13 +196,13 @@ const AxisRef* AxisPanel::NearestAt(std::size_t index, Vector2 point, bool freeO
   }
   if (found < 0) return nullptr;
   const VizItem& one = pane->Items()[static_cast<std::size_t>(found)];
-  for (const AxisRef& ref : line.refs) {
+  for (const NumberlineRef& ref : line.refs) {
     if (ref.block == one.block && ref.name == one.name) return &ref;
   }
   return nullptr;
 }
 
-void AxisPanel::ReleaseGpu() {
+void NumberlinePanel::ReleaseGpu() {
   for (auto& [id, pane] : panes_) pane.Release();
   panes_.clear();
   if (!haveField_) return;
@@ -210,7 +210,7 @@ void AxisPanel::ReleaseGpu() {
   haveField_ = false;
 }
 
-void AxisPanel::DrawField(Rectangle area, const NumberLine& line, const AxisRef& ref) const {
+void NumberlinePanel::DrawField(Rectangle area, const NumberLine& line, const NumberlineRef& ref) const {
   if (ref.block == nullptr || !ref.block->HasFieldShader()) return;
   EnsureField();
 
@@ -247,16 +247,16 @@ constexpr float kSampleGrab = 9.0f;
 
 }  // namespace
 
-bool AxisPanel::Shown(const AxisRef& ref) {
+bool NumberlinePanel::Shown(const NumberlineRef& ref) {
   return ref.block == nullptr || ref.block->InScope(ref.name);
 }
 
-bool AxisPanel::Shown(const NumberLine& line) {
-  for (const AxisRef& ref : line.refs) {
+bool NumberlinePanel::Shown(const NumberLine& line) {
+  for (const NumberlineRef& ref : line.refs) {
     if (Shown(ref)) return true;
   }
   // A row carrying only functions is still a row worth drawing.
-  for (const AxisRef& ref : line.fields) {
+  for (const NumberlineRef& ref : line.fields) {
     if (Shown(ref)) return true;
   }
   // And so is one carrying nothing but a spread of samples.
@@ -266,18 +266,18 @@ bool AxisPanel::Shown(const NumberLine& line) {
   return false;
 }
 
-CodeBlock* AxisPanel::Owner(const NumberLine& line) const {
+CodeBlock* NumberlinePanel::Owner(const NumberLine& line) const {
   if (line.dock != nullptr) return line.dock;
   if (!line.refs.empty()) return line.refs.front().block;
   if (!line.fields.empty()) return line.fields.front().block;
   return line.samples.empty() ? nullptr : line.samples.front();
 }
 
-void AxisPanel::Reframe(NumberLine& line) const {
+void NumberlinePanel::Reframe(NumberLine& line) const {
   bool  any = false;
   float low = 0.0f;
   float high = 0.0f;
-  for (const AxisRef& ref : line.refs) {
+  for (const NumberlineRef& ref : line.refs) {
     const mathprogram::Variable* variable = Resolve(ref);
     if (variable == nullptr || !variable->known) continue;
     if (!any) {
@@ -297,13 +297,13 @@ void AxisPanel::Reframe(NumberLine& line) const {
   if (wanted > kMinSpan) line.span = std::min(wanted, kMaxSpan);
 }
 
-void AxisPanel::Forget(const CodeBlock* block) {
+void NumberlinePanel::Forget(const CodeBlock* block) {
   for (NumberLine& line : lines_) {
     line.refs.erase(std::remove_if(line.refs.begin(), line.refs.end(),
-                                   [block](const AxisRef& ref) { return ref.block == block; }),
+                                   [block](const NumberlineRef& ref) { return ref.block == block; }),
                     line.refs.end());
     line.fields.erase(std::remove_if(line.fields.begin(), line.fields.end(),
-                                     [block](const AxisRef& ref) { return ref.block == block; }),
+                                     [block](const NumberlineRef& ref) { return ref.block == block; }),
                       line.fields.end());
     line.samples.erase(std::remove(line.samples.begin(), line.samples.end(), block),
                        line.samples.end());
@@ -318,8 +318,8 @@ void AxisPanel::Forget(const CodeBlock* block) {
   // Nothing kept may name a box that is going.
   gone_.Drop([block](const NumberLine& line) {
     if (line.dock == block) return true;
-    for (const AxisRef& ref : line.refs) if (ref.block == block) return true;
-    for (const AxisRef& ref : line.fields) if (ref.block == block) return true;
+    for (const NumberlineRef& ref : line.refs) if (ref.block == block) return true;
+    for (const NumberlineRef& ref : line.fields) if (ref.block == block) return true;
     for (const CodeBlock* sampled : line.samples) if (sampled == block) return true;
     return false;
   });
@@ -330,22 +330,22 @@ void AxisPanel::Forget(const CodeBlock* block) {
   if (pending_.made.block == block || pending_.anchor.block == block) pending_ = {};
 }
 
-bool AxisPanel::Sync(const Blocks& blocks) {
+bool NumberlinePanel::Sync(const Blocks& blocks) {
   const std::size_t before = lines_.size();
   // What each line held before anything is dropped: a line left with nothing is
   // kept as it was, refs and all, to come back as it was if they come back
   // (remembered.h) -- a build that failed takes every value away for a moment.
-  std::vector<std::vector<AxisRef>> held;
+  std::vector<std::vector<NumberlineRef>> held;
   held.reserve(lines_.size());
   for (const NumberLine& line : lines_) held.push_back(line.refs);
   // Drop refs whose variable no longer exists -- or is no longer a real: a
   // name kept and its type changed (`float a` become `bool a`) is not a point
   // on a line any more. A field is a function's, on the same terms.
-  const auto notReal = [this](const AxisRef& ref) {
+  const auto notReal = [this](const NumberlineRef& ref) {
     const mathprogram::Variable* variable = Resolve(ref);
     return variable == nullptr || variable->kind != mathprogram::Kind::Real;
   };
-  const auto notFunction = [this](const AxisRef& ref) {
+  const auto notFunction = [this](const NumberlineRef& ref) {
     const mathprogram::Variable* variable = Resolve(ref);
     return variable == nullptr || variable->kind != mathprogram::Kind::Function;
   };
@@ -408,7 +408,7 @@ bool AxisPanel::Sync(const Blocks& blocks) {
 
       bool present = false;
       for (const NumberLine& line : lines_) {
-        for (const AxisRef& ref : line.refs) {
+        for (const NumberlineRef& ref : line.refs) {
           if (ref.block == block.get() && ref.name == variable.name) { present = true; break; }
         }
         if (present) break;
@@ -423,7 +423,7 @@ bool AxisPanel::Sync(const Blocks& blocks) {
         NumberLine        kept;
         if (gone_.Take(
                 [mine, &name](const NumberLine& line) {
-                  for (const AxisRef& ref : line.refs) {
+                  for (const NumberlineRef& ref : line.refs) {
                     if (ref.block == mine && ref.name == name) return true;
                   }
                   return false;
@@ -450,7 +450,7 @@ bool AxisPanel::Sync(const Blocks& blocks) {
       if (pending_.live && pending_.made.block == block.get() &&
           pending_.made.name == variable.name) {
         for (NumberLine& line : lines_) {
-          for (const AxisRef& ref : line.refs) {
+          for (const NumberlineRef& ref : line.refs) {
             if (ref.block != pending_.anchor.block || ref.name != pending_.anchor.name) continue;
             home = &line;
             placed = true;
@@ -491,7 +491,7 @@ bool AxisPanel::Sync(const Blocks& blocks) {
 
       bool present = false;
       for (const NumberLine& line : lines_) {
-        for (const AxisRef& ref : line.fields) {
+        for (const NumberlineRef& ref : line.fields) {
           if (ref.block == block.get() && ref.name == variable.name) { present = true; break; }
         }
         if (present) break;
@@ -575,7 +575,7 @@ bool AxisPanel::Sync(const Blocks& blocks) {
   for (NumberLine& line : lines_) {
     if (line.framed || line.refs.empty()) continue;
     bool ready = true;
-    for (const AxisRef& ref : line.refs) {
+    for (const NumberlineRef& ref : line.refs) {
       const mathprogram::Variable* variable = Resolve(ref);
       // A function's derived local is known only while it is being read: not a
       // value to wait for.
@@ -592,7 +592,7 @@ bool AxisPanel::Sync(const Blocks& blocks) {
   return lines_.size() != before;
 }
 
-bool AxisPanel::BeginPullOut(CodeBlock* block, const std::string& name, Vector2 pointer,
+bool NumberlinePanel::BeginPullOut(CodeBlock* block, const std::string& name, Vector2 pointer,
                              const Viewport& viewport, bool field) {
   if (block == nullptr || name.empty() || drag_ != Drag::None) return false;
 
@@ -600,10 +600,10 @@ bool AxisPanel::BeginPullOut(CodeBlock* block, const std::string& name, Vector2 
   // what is left on it.
   bool found = false;
   for (NumberLine& line : lines_) {
-    std::vector<AxisRef>& from = field ? line.fields : line.refs;
+    std::vector<NumberlineRef>& from = field ? line.fields : line.refs;
     const std::size_t     before = from.size();
     from.erase(std::remove_if(from.begin(), from.end(),
-                              [&](const AxisRef& ref) {
+                              [&](const NumberlineRef& ref) {
                                 return ref.block == block && ref.name == name;
                               }),
                from.end());
@@ -644,7 +644,7 @@ bool AxisPanel::BeginPullOut(CodeBlock* block, const std::string& name, Vector2 
   return true;
 }
 
-Rectangle AxisPanel::RectFor(std::size_t index, const Viewport& viewport,
+Rectangle NumberlinePanel::RectFor(std::size_t index, const Viewport& viewport,
                              FontStore& fonts) const {
   const float zoom = viewport.Zoom();
   const NumberLine& line = lines_[index];
@@ -677,34 +677,34 @@ Rectangle AxisPanel::RectFor(std::size_t index, const Viewport& viewport,
 
 
 // ------------------------------------------------------------------ selection
-void AxisPanel::Rects(const Viewport& viewport, FontStore& fonts,
+void NumberlinePanel::Rects(const Viewport& viewport, FontStore& fonts,
                       std::vector<Rectangle>* out) const {
   AppendRects(lines_, out, [&](std::size_t i) { return RectFor(i, viewport, fonts); });
 }
 
-void AxisPanel::SelectWithin(const std::vector<Vector2>& lasso, const Viewport& viewport,
+void NumberlinePanel::SelectWithin(const std::vector<Vector2>& lasso, const Viewport& viewport,
                              FontStore& fonts) {
   SelectCaught(lines_, lasso, [&](std::size_t i) { return RectFor(i, viewport, fonts); });
 }
 
-void AxisPanel::ClearSelection() { ClearSelected(lines_); }
+void NumberlinePanel::ClearSelection() { ClearSelected(lines_); }
 
-bool AxisPanel::AnySelected() const { return sb::AnySelected(lines_); }
+bool NumberlinePanel::AnySelected() const { return sb::AnySelected(lines_); }
 
-bool AxisPanel::SelectedRimAt(Vector2 point, const Viewport& viewport, FontStore& fonts) const {
+bool NumberlinePanel::SelectedRimAt(Vector2 point, const Viewport& viewport, FontStore& fonts) const {
   return SelectedRim(lines_, point, [&](std::size_t i) { return RectFor(i, viewport, fonts); });
 }
 
-void AxisPanel::BeginSelectionDrag() { RememberPositions(lines_); }
+void NumberlinePanel::BeginSelectionDrag() { RememberPositions(lines_); }
 
-void AxisPanel::MoveSelection(Vector2 worldDelta) { MoveSelected(lines_, worldDelta); }
+void NumberlinePanel::MoveSelection(Vector2 worldDelta) { MoveSelected(lines_, worldDelta); }
 
-void AxisPanel::DeleteSelection() {
+void NumberlinePanel::DeleteSelection() {
   for (const NumberLine& line : lines_) {
     if (!line.selected) continue;
     // The same bargain as closing one by itself: a knob thrown away leaves the
     // value it was choosing behind, written into the code.
-    for (const AxisRef& ref : line.refs) {
+    for (const NumberlineRef& ref : line.refs) {
       if (ref.block == nullptr) continue;
       ref.block->BakeVariable(ref.name);
       ref.block->Hide(ref.name);
@@ -714,12 +714,12 @@ void AxisPanel::DeleteSelection() {
   drag_ = Drag::None;
 }
 
-void AxisPanel::DrawSelectionRims(const Viewport& viewport, FontStore& fonts) const {
+void NumberlinePanel::DrawSelectionRims(const Viewport& viewport, FontStore& fonts) const {
   DrawSelectedRims(lines_, viewport.Zoom(),
                    [&](std::size_t i) { return RectFor(i, viewport, fonts); });
 }
 
-Vector2 AxisPanel::MarkerAt(std::size_t index, const AxisRef& ref, const Viewport& viewport,
+Vector2 NumberlinePanel::MarkerAt(std::size_t index, const NumberlineRef& ref, const Viewport& viewport,
                             FontStore& fonts) const {
   const Rectangle row = RectFor(index, viewport, fonts);
   const Rectangle area = AxisArea(row);
@@ -742,7 +742,7 @@ Vector2 AxisPanel::MarkerAt(std::size_t index, const AxisRef& ref, const Viewpor
   return {std::clamp(at.x, area.x, area.x + area.width), at.y};
 }
 
-bool AxisPanel::SampleAt(std::size_t index, const CodeBlock* block, int sample, bool output,
+bool NumberlinePanel::SampleAt(std::size_t index, const CodeBlock* block, int sample, bool output,
                          const Viewport& viewport, FontStore& fonts, Vector2* out) const {
   if (block == nullptr) return false;
   const Sampling& fed = block->Samples();
@@ -770,7 +770,7 @@ bool AxisPanel::SampleAt(std::size_t index, const CodeBlock* block, int sample, 
   return false;
 }
 
-bool AxisPanel::SampleMarker(const CodeBlock* block, int sample, bool output,
+bool NumberlinePanel::SampleMarker(const CodeBlock* block, int sample, bool output,
                              const Viewport& viewport, FontStore& fonts, Vector2* out) const {
   for (std::size_t i = 0; i < lines_.size(); ++i) {
     if (!Shown(lines_[i])) continue;
@@ -782,7 +782,7 @@ bool AxisPanel::SampleMarker(const CodeBlock* block, int sample, bool output,
   return false;
 }
 
-bool AxisPanel::SampleUnder(Vector2 point, const Viewport& viewport, FontStore& fonts,
+bool NumberlinePanel::SampleUnder(Vector2 point, const Viewport& viewport, FontStore& fonts,
                             const CodeBlock** block, int* sample) const {
   for (std::size_t i = 0; i < lines_.size(); ++i) {
     if (!Shown(lines_[i]) || lines_[i].samples.empty()) continue;
@@ -799,7 +799,7 @@ bool AxisPanel::SampleUnder(Vector2 point, const Viewport& viewport, FontStore& 
   return false;
 }
 
-void AxisPanel::ActiveVariables(const Viewport& viewport, FontStore& fonts,
+void NumberlinePanel::ActiveVariables(const Viewport& viewport, FontStore& fonts,
                                 std::vector<ActiveValue>* out) const {
   if (out == nullptr) return;
 
@@ -810,7 +810,7 @@ void AxisPanel::ActiveVariables(const Viewport& viewport, FontStore& fonts,
     return;
   }
   if (drag_ != Drag::None && dragLine_ < lines_.size()) {
-    for (const AxisRef& ref : lines_[dragLine_].refs) {
+    for (const NumberlineRef& ref : lines_[dragLine_].refs) {
       if (!Shown(ref)) continue;
       out->push_back({ref.block, ref.name, MarkerAt(dragLine_, ref, viewport, fonts),
                       /*wired=*/false, /*held=*/true});
@@ -823,21 +823,21 @@ void AxisPanel::ActiveVariables(const Viewport& viewport, FontStore& fonts,
     if (!Shown(lines_[i])) continue;
     const Rectangle row = RectFor(i, viewport, fonts);
     if (!CheckCollisionPointRec(pointer, row) && !PointOnRim(row, pointer)) continue;
-    if (const AxisRef* play = PlayButtonAt(i, pointer, viewport, fonts); play != nullptr) {
+    if (const NumberlineRef* play = PlayButtonAt(i, pointer, viewport, fonts); play != nullptr) {
       out->push_back({play->block, play->name, MarkerAt(i, *play, viewport, fonts)});
       return;
     }
     // The marker the pointer is on -- free or derived. A press only takes hold
     // of a free one, but pointing at a derived value still has something to
     // say: which thing in the code it is, and where that is written.
-    if (const AxisRef* at = MarkerNear(i, pointer, viewport, fonts); at != nullptr) {
+    if (const NumberlineRef* at = MarkerNear(i, pointer, viewport, fonts); at != nullptr) {
       out->push_back({at->block, at->name, MarkerAt(i, *at, viewport, fonts)});
     }
     return;
   }
 }
 
-Rectangle AxisPanel::DockedBounds(const CodeBlock* block, const Viewport& viewport,
+Rectangle NumberlinePanel::DockedBounds(const CodeBlock* block, const Viewport& viewport,
                                   FontStore& fonts) const {
   Rectangle bounds{0.0f, 0.0f, 0.0f, 0.0f};
   bool      any = false;
@@ -862,7 +862,7 @@ Rectangle AxisPanel::DockedBounds(const CodeBlock* block, const Viewport& viewpo
   return bounds;
 }
 
-bool AxisPanel::OverMarker(std::size_t index, Vector2 pointer, const Viewport& viewport,
+bool NumberlinePanel::OverMarker(std::size_t index, Vector2 pointer, const Viewport& viewport,
                            FontStore& fonts) const {
   if (NearestAt(index, pointer, /*freeOnly=*/false, viewport, fonts) != nullptr) return true;
   // And the arrows the line draws for a value off the end, which are something
@@ -871,7 +871,7 @@ bool AxisPanel::OverMarker(std::size_t index, Vector2 pointer, const Viewport& v
   const Rectangle   area = AxisArea(row);
   const float       scale = row.height / kRowHeight;
   const NumberLine& line = lines_[index];
-  for (const AxisRef& ref : line.refs) {
+  for (const NumberlineRef& ref : line.refs) {
     const mathprogram::Variable* variable = Resolve(ref);
     if (variable == nullptr || !Shown(ref)) continue;
     const float x = area.x + area.width * (0.5f + (variable->value - line.centre) / line.span);
@@ -882,7 +882,7 @@ bool AxisPanel::OverMarker(std::size_t index, Vector2 pointer, const Viewport& v
   return false;
 }
 
-const AxisRef* AxisPanel::MarkerNear(std::size_t index, Vector2 pointer,
+const NumberlineRef* NumberlinePanel::MarkerNear(std::size_t index, Vector2 pointer,
                                      const Viewport& viewport, FontStore& fonts) const {
   if (index >= lines_.size()) return nullptr;
   const Rectangle row = RectFor(index, viewport, fonts);
@@ -890,7 +890,7 @@ const AxisRef* AxisPanel::MarkerNear(std::size_t index, Vector2 pointer,
   return NearestAt(index, pointer, /*freeOnly=*/false, viewport, fonts);
 }
 
-bool AxisPanel::PlayButton(std::size_t index, const AxisRef& ref, Vector2 pointer,
+bool NumberlinePanel::PlayButton(std::size_t index, const NumberlineRef& ref, Vector2 pointer,
                            const Viewport& viewport, FontStore& fonts, Vector2* centre,
                            float* radius) const {
   if (index >= lines_.size() || ref.block == nullptr) return false;
@@ -915,10 +915,10 @@ bool AxisPanel::PlayButton(std::size_t index, const AxisRef& ref, Vector2 pointe
   return true;
 }
 
-const AxisRef* AxisPanel::PlayButtonAt(std::size_t index, Vector2 pointer,
+const NumberlineRef* NumberlinePanel::PlayButtonAt(std::size_t index, Vector2 pointer,
                                        const Viewport& viewport, FontStore& fonts) const {
   if (index >= lines_.size()) return nullptr;
-  for (const AxisRef& ref : lines_[index].refs) {
+  for (const NumberlineRef& ref : lines_[index].refs) {
     Vector2 centre{};
     float   radius = 0.0f;
     if (!PlayButton(index, ref, pointer, viewport, fonts, &centre, &radius)) continue;
@@ -927,14 +927,14 @@ const AxisRef* AxisPanel::PlayButtonAt(std::size_t index, Vector2 pointer,
   return nullptr;
 }
 
-bool AxisPanel::VizUnder(Vector2 point, const Viewport& viewport, FontStore& fonts,
-                         AxisRef* out, bool* field, Rectangle* window) const {
+bool NumberlinePanel::VizUnder(Vector2 point, const Viewport& viewport, FontStore& fonts,
+                         NumberlineRef* out, bool* field, Rectangle* window) const {
   for (std::size_t i = 0; i < lines_.size(); ++i) {
     if (!Shown(lines_[i])) continue;
     const Rectangle row = RectFor(i, viewport, fonts);
     if (!CheckCollisionPointRec(point, row) || PointOnRim(row, point)) continue;
     *window = row;
-    if (const AxisRef* at = MarkerNear(i, point, viewport, fonts); at != nullptr) {
+    if (const NumberlineRef* at = MarkerNear(i, point, viewport, fonts); at != nullptr) {
       *out = *at;
       *field = false;
       return true;
@@ -952,11 +952,11 @@ bool AxisPanel::VizUnder(Vector2 point, const Viewport& viewport, FontStore& fon
   return false;
 }
 
-bool AxisPanel::ValueAt(Vector2 point, const Viewport& viewport, FontStore& fonts,
-                        AxisRef* out) const {
+bool NumberlinePanel::ValueAt(Vector2 point, const Viewport& viewport, FontStore& fonts,
+                        NumberlineRef* out) const {
   for (std::size_t i = 0; i < lines_.size(); ++i) {
     if (!Shown(lines_[i])) continue;
-    const AxisRef* found = MarkerNear(i, point, viewport, fonts);
+    const NumberlineRef* found = MarkerNear(i, point, viewport, fonts);
     if (found == nullptr) continue;
     if (out != nullptr) *out = *found;
     return true;
@@ -964,7 +964,7 @@ bool AxisPanel::ValueAt(Vector2 point, const Viewport& viewport, FontStore& font
   return false;
 }
 
-void AxisPanel::AbandonDrag() {
+void NumberlinePanel::AbandonDrag() {
   if (drag_ == Drag::Handle && dragRef_.block != nullptr) {
     dragRef_.block->SetVariableValue(dragRef_.name, dragValueBefore_);
   }
@@ -973,11 +973,11 @@ void AxisPanel::AbandonDrag() {
   dragMoved_ = false;
 }
 
-bool AxisPanel::MarkerFor(const CodeBlock* block, const std::string& name,
+bool NumberlinePanel::MarkerFor(const CodeBlock* block, const std::string& name,
                           const Viewport& viewport, FontStore& fonts, Vector2* out) const {
   for (std::size_t i = 0; i < lines_.size(); ++i) {
     if (!Shown(lines_[i])) continue;
-    for (const AxisRef& ref : lines_[i].refs) {
+    for (const NumberlineRef& ref : lines_[i].refs) {
       if (ref.block != block || ref.name != name || !Shown(ref)) continue;
       if (out != nullptr) *out = MarkerAt(i, ref, viewport, fonts);
       return true;
@@ -986,7 +986,7 @@ bool AxisPanel::MarkerFor(const CodeBlock* block, const std::string& name,
   return false;
 }
 
-const AxisRef* AxisPanel::GrabbableAt(std::size_t index, Vector2 pointer,
+const NumberlineRef* NumberlinePanel::GrabbableAt(std::size_t index, Vector2 pointer,
                                       const Viewport& viewport, FontStore& fonts) const {
   if (index >= lines_.size()) return nullptr;
   const NumberLine& line = lines_[index];
@@ -1002,7 +1002,7 @@ const AxisRef* AxisPanel::GrabbableAt(std::size_t index, Vector2 pointer,
   return NearestAt(index, pointer, /*freeOnly=*/true, viewport, fonts);
 }
 
-std::size_t AxisPanel::OfferedRow(Vector2 pointer, const Viewport& viewport,
+std::size_t NumberlinePanel::OfferedRow(Vector2 pointer, const Viewport& viewport,
                                   FontStore& fonts) const {
   for (std::size_t i = 0; i < lines_.size(); ++i) {
     if (!Shown(lines_[i])) continue;
@@ -1016,13 +1016,13 @@ std::size_t AxisPanel::OfferedRow(Vector2 pointer, const Viewport& viewport,
   return kNoRow;
 }
 
-CodeBlock* AxisPanel::InsertTarget(const Viewport& viewport, FontStore& fonts) const {
+CodeBlock* NumberlinePanel::InsertTarget(const Viewport& viewport, FontStore& fonts) const {
   if (drag_ != Drag::None) return nullptr;
   const std::size_t index = OfferedRow(hover::Pointer(), viewport, fonts);
   return index == kNoRow ? nullptr : Owner(lines_[index]);
 }
 
-std::string AxisPanel::MakeVariable(std::size_t index, Vector2 pointer, const Viewport& viewport,
+std::string NumberlinePanel::MakeVariable(std::size_t index, Vector2 pointer, const Viewport& viewport,
                                     FontStore& fonts) {
   if (index >= lines_.size()) return {};
   NumberLine& line = lines_[index];
@@ -1047,7 +1047,7 @@ std::string AxisPanel::MakeVariable(std::size_t index, Vector2 pointer, const Vi
   return name;
 }
 
-Rectangle AxisPanel::AxisArea(Rectangle row) {
+Rectangle NumberlinePanel::AxisArea(Rectangle row) {
   // The strip the values are actually plotted along, past the grip.
   const float scale = row.height / kRowHeight;
   const float left = row.x + kInset * scale;
@@ -1055,7 +1055,7 @@ Rectangle AxisPanel::AxisArea(Rectangle row) {
   return {left, row.y, std::max(right - left, 1.0f), row.height};
 }
 
-bool AxisPanel::HandleInput(const Viewport& viewport, FontStore& fonts, const Blocks& blocks) {
+bool NumberlinePanel::HandleInput(const Viewport& viewport, FontStore& fonts, const Blocks& blocks) {
   if (lines_.empty()) return false;
   const Vector2 pointer = carry::Position();
 
@@ -1121,8 +1121,8 @@ bool AxisPanel::HandleInput(const Viewport& viewport, FontStore& fonts, const Bl
           if (!CheckCollisionPointRec(pointer, RectFor(i, viewport, fonts))) continue;
 
           NumberLine& host = lines_[i];
-          for (const AxisRef& ref : lines_[dragLine_].refs) host.refs.push_back(ref);
-          for (const AxisRef& ref : lines_[dragLine_].fields) host.fields.push_back(ref);
+          for (const NumberlineRef& ref : lines_[dragLine_].refs) host.refs.push_back(ref);
+          for (const NumberlineRef& ref : lines_[dragLine_].fields) host.fields.push_back(ref);
           // Seeing them together is the whole point of the gesture, so the
           // axis reframes around every value now on it. Done before the erase,
           // while `host` is still a valid reference.
@@ -1135,7 +1135,7 @@ bool AxisPanel::HandleInput(const Viewport& viewport, FontStore& fonts, const Bl
           // Thrown away. A number line is a *control*, so whatever it was
           // holding has to go somewhere: the value a knob was choosing is
           // written into the code, where it stays without anything to hold it.
-          for (const AxisRef& ref : lines_[dragLine_].refs) {
+          for (const NumberlineRef& ref : lines_[dragLine_].refs) {
             if (ref.block == nullptr) continue;
             ref.block->BakeVariable(ref.name);
             ref.block->Hide(ref.name);
@@ -1187,7 +1187,7 @@ bool AxisPanel::HandleInput(const Viewport& viewport, FontStore& fonts, const Bl
     if (!IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) return true;  // hovering claims it
 
     // The play button, before the handle it stands under.
-    if (const AxisRef* play = PlayButtonAt(i, pointer, viewport, fonts); play != nullptr) {
+    if (const NumberlineRef* play = PlayButtonAt(i, pointer, viewport, fonts); play != nullptr) {
       if (play->block->Playing(play->name)) {
         play->block->StopPlaying(play->name);
         // Where it stopped is where it is now, so that is what the text says.
@@ -1201,7 +1201,7 @@ bool AxisPanel::HandleInput(const Viewport& viewport, FontStore& fonts, const Bl
     // A handle within grabbing distance wins over both the rim and the scroll --
     // and it is the same question the pointer was already answering by blinking
     // that handle, so the press keeps the promise the hover made.
-    const AxisRef* best = GrabbableAt(i, pointer, viewport, fonts);
+    const NumberlineRef* best = GrabbableAt(i, pointer, viewport, fonts);
     if (best != nullptr) {
       // Taking hold of a playing knob takes it over.
       if (best->block != nullptr) {
@@ -1250,7 +1250,7 @@ bool AxisPanel::HandleInput(const Viewport& viewport, FontStore& fonts, const Bl
   return false;
 }
 
-void AxisPanel::Draw(const Viewport& viewport, FontStore& fonts, VizStore& vizes) const {
+void NumberlinePanel::Draw(const Viewport& viewport, FontStore& fonts, VizStore& vizes) const {
   // What a line that has gone was holding on the GPU goes with it.
   for (auto it = panes_.begin(); it != panes_.end();) {
     const bool present = std::any_of(lines_.begin(), lines_.end(),
@@ -1260,7 +1260,7 @@ void AxisPanel::Draw(const Viewport& viewport, FontStore& fonts, VizStore& vizes
     it = panes_.erase(it);
   }
   // How a real is drawn on a number line is a viz, the canvas's or a built-in.
-  const VizGpu* viz = vizes.Find("float", "Axis");
+  const VizGpu* viz = vizes.Find("float", "Numberline");
 
   const float zoom = viewport.Zoom();
   if (zoom < 0.02f) return;
@@ -1277,7 +1277,7 @@ void AxisPanel::Draw(const Viewport& viewport, FontStore& fonts, VizStore& vizes
   std::vector<ActiveValue> active;
   ActiveVariables(viewport, fonts, &active);
   active.insert(active.end(), lit_.begin(), lit_.end());
-  const auto inUse = [&active](const AxisRef& ref) {
+  const auto inUse = [&active](const NumberlineRef& ref) {
     for (const ActiveValue& value : active) {
       if (value.block == ref.block && value.name == ref.name) return true;
     }
@@ -1303,14 +1303,14 @@ void AxisPanel::Draw(const Viewport& viewport, FontStore& fonts, VizStore& vizes
 
     // The fields first: they are what the row is *made of* where they exist,
     // and the axis, its ticks and its markers are read against them.
-    for (const AxisRef& ref : line.fields) {
+    for (const NumberlineRef& ref : line.fields) {
       if (!Shown(ref)) continue;
       DrawField(area, line, ref);
     }
 
     if (carried || PointOnRim(row, hover::Pointer())) DrawRim(row, zoom, carried);
     if (carried || CheckCollisionPointRec(hover::Pointer(), row) || PointOnRim(row, hover::Pointer())) {
-      windowname::Offer(row, "Axis");
+      windowname::Offer(row, "Numberline");
     }
 
 
@@ -1354,7 +1354,7 @@ void AxisPanel::Draw(const Viewport& viewport, FontStore& fonts, VizStore& vizes
       pane->Begin();
       // **Every pass of a loop**, at the line being read: drawn as the value is,
       // fainter the earlier, and under the value itself, which is the last.
-      for (const AxisRef& ref : line.refs) {
+      for (const NumberlineRef& ref : line.refs) {
         const mathprogram::Variable* variable = Resolve(ref);
         if (variable == nullptr || !Shown(ref) || variable->passes.size() < 2) continue;
         const Color       tint = ref.block->VariableColor(ref.name);
@@ -1366,7 +1366,7 @@ void AxisPanel::Draw(const Viewport& viewport, FontStore& fonts, VizStore& vizes
           pane->Add(item, Fade(tint, 0.2f + 0.5f * along), &variable->passes[p], 1);
         }
       }
-      for (const AxisRef& ref : line.refs) {
+      for (const NumberlineRef& ref : line.refs) {
         const mathprogram::Variable* variable = Resolve(ref);
         if (variable == nullptr || !Shown(ref)) continue;
         pane->Add({ref.block, ref.name}, Blink(ref.block->VariableColor(ref.name), inUse(ref)),
@@ -1409,7 +1409,7 @@ void AxisPanel::Draw(const Viewport& viewport, FontStore& fonts, VizStore& vizes
     }
 
     // What the line draws itself: an arrow for a value off the end, and a label.
-    for (const AxisRef& ref : line.refs) {
+    for (const NumberlineRef& ref : line.refs) {
       const mathprogram::Variable* variable = Resolve(ref);
       if (variable == nullptr || !Shown(ref)) continue;
 
@@ -1449,7 +1449,7 @@ void AxisPanel::Draw(const Viewport& viewport, FontStore& fonts, VizStore& vizes
     }
 
     // The play buttons, over the tick labels they stand on.
-    for (const AxisRef& ref : line.refs) {
+    for (const NumberlineRef& ref : line.refs) {
       Vector2 centre{};
       float   radius = 0.0f;
       if (!PlayButton(i, ref, pointer, viewport, fonts, &centre, &radius)) continue;

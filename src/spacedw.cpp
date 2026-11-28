@@ -52,9 +52,9 @@ const char* DwName(SpaceKind kind) { return kind == SpaceKind::Space ? "Space" :
 // Whether a box has a function whose input or answer has a viz in this kind of
 // window. Asked of every function it defines rather than only the one being
 // read, so the window stays put as the caret moves.
-bool FeedsHere(const CodeBlock& block, SpaceKind kind, const VizStore& vizes) {
+bool FeedsHere(const CodeBlock& block, const std::string& dw, const VizStore& vizes) {
   for (const std::string& type : block.SampledTypes()) {
-    if (vizes.Has(type, DwName(kind))) return true;
+    if (vizes.Has(type, dw)) return true;
   }
   return false;
 }
@@ -262,8 +262,10 @@ void SpacePanel::ReleaseGpu() {
   UnloadShader(sky_[0]);
   UnloadShader(sky_[1]);
   UnloadShader(solid_);
-  UnloadRenderTexture(target_);
-  glext::Release(&msaa_);
+  if (targetWidth_ > 0) {
+    UnloadRenderTexture(target_);
+    glext::Release(&msaa_);
+  }
   haveGpu_ = false;
   targetWidth_ = 0;
   targetHeight_ = 0;
@@ -292,16 +294,52 @@ void SpacePanel::EnsureGpu() {
   TurnInsideOut(&wall_.meshes[0]);
   wall_.materials[0].shader = solid_;
 
-  // One target, shared by every window: drawn into and blitted at once, so the
-  // next window can have it straight back.
-  targetWidth_ = 1024;
-  targetHeight_ = 576;
-  target_ = LoadRenderTexture(targetWidth_, targetHeight_);
-  // Drawn into multisampled and resolved into the texture above, so the scene
-  // is as smooth as everything drawn straight onto the window. Four samples,
-  // which is what the window asks for. Without one, it draws single-sampled.
-  glext::MakeMultisample(targetWidth_, targetHeight_, 4, &msaa_);
   haveGpu_ = true;
+}
+
+// **One target the size of the screen**, shared by every window: drawn into and
+// blitted at once, so the next window can have it straight back. The screen's
+// size, so a window is drawn at the pixels it is shown at, however far in the
+// canvas is zoomed -- and made again when the screen (or a render's frame)
+// changes size. Drawn into multisampled and resolved into the texture, so the
+// scene is as smooth as everything drawn straight onto the window. Four
+// samples, which is what the window asks for; without one, single-sampled.
+void SpacePanel::EnsureTarget(int width, int height) {
+  if (width == targetWidth_ && height == targetHeight_) return;
+  if (targetWidth_ > 0) {
+    UnloadRenderTexture(target_);
+    glext::Release(&msaa_);
+  }
+  targetWidth_ = width;
+  targetHeight_ = height;
+  target_ = LoadRenderTexture(width, height);
+  glext::MakeMultisample(width, height, 4, &msaa_);
+}
+
+const mathprogram::WindowDecl* SpacePanel::DeclaredOf(const SpaceWindow& window) const {
+  for (const mathprogram::WindowDecl& declared : declared_) {
+    if (declared.name == window.dw) return &declared;
+  }
+  return nullptr;
+}
+
+bool SpacePanel::Flat(const SpaceWindow& window) const {
+  const mathprogram::WindowDecl* declared = DeclaredOf(window);
+  return declared != nullptr && declared->dims == 2;
+}
+
+// A drag of `by` pixels: an orbit, or across a flat one, a pan -- the plane
+// follows the pointer.
+void SpacePanel::Turn(SpaceWindow* window, Vector2 by, Rectangle rect) const {
+  if (Flat(*window)) {
+    const float perPixel = window->across / std::max(rect.height, 1.0f);
+    window->panX -= by.x * perPixel;
+    window->panY += by.y * perPixel;
+    return;
+  }
+  window->yaw -= by.x * 0.01f;
+  window->pitch -= by.y * 0.01f;
+  window->pitch = std::clamp(window->pitch, -PI / 2.01f, PI / 2.01f);
 }
 
 int SpacePanel::FlankCount(const CodeBlock* block) const {
@@ -357,20 +395,36 @@ bool SpacePanel::Sync(const Blocks& blocks, const VizStore& vizes) {
     bool            found = false;
     const SpaceKind kind = KindOfSignature(block->Algebra(), &found);
 
-    // Every value the box declares that something says how to draw here, in the
-    // order it declares them. None, if the box is not in an algebra with one of
-    // these windows. The window takes no view of its own on which types those
-    // are: that is the vizes' to say.
-    std::vector<std::string> points;
-    if (found) {
-      for (const mathprogram::Variable& variable : block->Variables()) {
-        if (variable.kind == mathprogram::Kind::Function) continue;
-        if (!vizes.Has(variable.type, DwName(kind))) continue;
-        points.push_back(variable.name);
+    // **Which windows it could have**: the space its algebra has, if it has
+    // one, and every window the canvas declares. Each is asked the same way.
+    std::vector<std::string> dws;
+    if (found) dws.push_back(DwName(kind));
+    for (const mathprogram::WindowDecl& window : declared_) dws.push_back(window.name);
+
+    // A box that changed algebra takes its windows with it, from one space to
+    // the other, before anything is dropped for not belonging.
+    for (SpaceWindow& window : windows_) {
+      if (found && window.dock == block.get() && (window.dw == "Space" || window.dw == "Spacetime")) {
+        window.dw = DwName(kind);
       }
     }
-    const auto declared = [&](const std::string& name) {
-      return std::find(points.begin(), points.end(), name) != points.end();
+
+    // Every value the box declares that something says how to draw in each,
+    // in the order it declares them. The window takes no view of its own on
+    // which types those are: that is the vizes' to say.
+    std::vector<std::vector<std::string>> points(dws.size());
+    for (std::size_t d = 0; d < dws.size(); ++d) {
+      for (const mathprogram::Variable& variable : block->Variables()) {
+        if (variable.kind == mathprogram::Kind::Function) continue;
+        if (!vizes.Has(variable.type, dws[d])) continue;
+        points[d].push_back(variable.name);
+      }
+    }
+    const auto shows = [&](const std::string& dw, const std::string& name) {
+      for (std::size_t d = 0; d < dws.size(); ++d) {
+        if (dws[d] == dw) return std::find(points[d].begin(), points[d].end(), name) != points[d].end();
+      }
+      return false;
     };
 
     // A point that has gone leaves whichever window it was in -- and it could be
@@ -378,66 +432,73 @@ bool SpacePanel::Sync(const Blocks& blocks, const VizStore& vizes) {
     for (SpaceWindow& window : windows_) {
       window.refs.erase(std::remove_if(window.refs.begin(), window.refs.end(),
                                        [&](const PointRef& ref) {
-                                         return ref.block == block.get() && !declared(ref.name);
+                                         return ref.block == block.get() && !shows(window.dw, ref.name);
                                        }),
                         window.refs.end());
-      if (found && window.dock == block.get()) window.kind = kind;
     }
 
-    std::size_t home = windows_.size();
-    for (std::size_t i = 0; i < windows_.size(); ++i) {
-      if (windows_[i].home && windows_[i].dock == block.get()) { home = i; break; }
-    }
-    const auto ensureHome = [&]() {
-      if (home < windows_.size()) return;
-      SpaceWindow window;
-      window.kind = kind;
-      window.dock = block.get();
-      windows_.push_back(std::move(window));
-      home = windows_.size() - 1;
-      changed = true;
-    };
-
-    // A point already in some window stays where it is. Only a point in no
-    // window at all -- a new one -- goes to the box's own.
-    for (const std::string& name : points) {
-      bool present = false;
-      for (const SpaceWindow& window : windows_) {
-        for (const PointRef& ref : window.refs) {
-          if (ref.block == block.get() && ref.name == name) { present = true; break; }
+    for (std::size_t d = 0; d < dws.size(); ++d) {
+      const std::string& dw = dws[d];
+      std::size_t        home = windows_.size();
+      for (std::size_t i = 0; i < windows_.size(); ++i) {
+        if (windows_[i].home && windows_[i].dock == block.get() && windows_[i].dw == dw) {
+          home = i;
+          break;
         }
-        if (present) break;
       }
-      if (present) continue;
-      // A window it was in, taken away for a moment, comes back as it was, with
-      // whichever of its points are back too.
-      SpaceWindow      kept;
-      const CodeBlock* mine = block.get();
-      if (gone_.Take(
-              [mine, &name](const SpaceWindow& window) {
-                for (const PointRef& ref : window.refs) {
-                  if (ref.block == mine && ref.name == name) return true;
-                }
-                return false;
-              },
-              &kept)) {
-        kept.refs.erase(std::remove_if(kept.refs.begin(), kept.refs.end(),
-                                       [&](const PointRef& ref) {
-                                         return ref.block != mine || !declared(ref.name);
-                                       }),
-                        kept.refs.end());
-        kept.id = 0;   // a new one: what the old one had on the GPU went with it
-        windows_.push_back(std::move(kept));
-        if (windows_.back().home && windows_.back().dock == mine) home = windows_.size() - 1;
+      const auto ensureHome = [&]() {
+        if (home < windows_.size()) return;
+        SpaceWindow window;
+        window.dw = dw;
+        window.dock = block.get();
+        windows_.push_back(std::move(window));
+        home = windows_.size() - 1;
         changed = true;
-        continue;
+      };
+
+      // A point already in some window of this kind stays where it is. Only a
+      // point in none -- a new one -- goes to the box's own.
+      for (const std::string& name : points[d]) {
+        bool present = false;
+        for (const SpaceWindow& window : windows_) {
+          if (window.dw != dw) continue;
+          for (const PointRef& ref : window.refs) {
+            if (ref.block == block.get() && ref.name == name) { present = true; break; }
+          }
+          if (present) break;
+        }
+        if (present) continue;
+        // A window it was in, taken away for a moment, comes back as it was,
+        // with whichever of its points are back too.
+        SpaceWindow      kept;
+        const CodeBlock* mine = block.get();
+        if (gone_.Take(
+                [mine, &name, &dw](const SpaceWindow& window) {
+                  if (window.dw != dw) return false;
+                  for (const PointRef& ref : window.refs) {
+                    if (ref.block == mine && ref.name == name) return true;
+                  }
+                  return false;
+                },
+                &kept)) {
+          kept.refs.erase(std::remove_if(kept.refs.begin(), kept.refs.end(),
+                                         [&](const PointRef& ref) {
+                                           return ref.block != mine || !shows(dw, ref.name);
+                                         }),
+                          kept.refs.end());
+          kept.id = 0;   // a new one: what the old one had on the GPU went with it
+          windows_.push_back(std::move(kept));
+          if (windows_.back().home && windows_.back().dock == mine) home = windows_.size() - 1;
+          changed = true;
+          continue;
+        }
+        ensureHome();
+        windows_[home].refs.push_back({block.get(), name});
       }
-      ensureHome();
-      windows_[home].refs.push_back({block.get(), name});
+      // A box with no value of its own here still gets a window if it has a
+      // function fed or answering in one: the answers have to land somewhere.
+      if (FeedsHere(*block, dw, vizes)) ensureHome();
     }
-    // A box with no value of its own here still gets a window if it has a
-    // function fed or answering in one: the answers have to land somewhere.
-    if (found && FeedsHere(*block, kind, vizes)) ensureHome();
   }
 
   // A window goes when its box has, or when it has nothing left to show.
@@ -447,7 +508,7 @@ bool SpacePanel::Sync(const Blocks& blocks, const VizStore& vizes) {
     for (const std::unique_ptr<CodeBlock>& block : blocks) {
       if (block.get() == window.dock) { alive = true; break; }
     }
-    const bool feeding = alive && window.home && FeedsHere(*window.dock, window.kind, vizes);
+    const bool feeding = alive && window.home && FeedsHere(*window.dock, window.dw, vizes);
     if (alive && (!window.refs.empty() || feeding)) continue;
     if (alive && i < heldCount && !held[i].empty()) {
       SpaceWindow kept = window;
@@ -466,7 +527,7 @@ bool SpacePanel::Sync(const Blocks& blocks, const VizStore& vizes) {
   // Which types each window is drawing, and so which vizes it asks for: every
   // type among its values, and those of the spread it is showing.
   for (SpaceWindow& window : windows_) {
-    const std::string dw = DwName(window.kind);
+    const std::string& dw = window.dw;
     window.types.clear();
     const auto want = [&](const std::string& type) {
       if (type.empty() || !vizes.Has(type, dw)) return;
@@ -481,7 +542,7 @@ bool SpacePanel::Sync(const Blocks& blocks, const VizStore& vizes) {
       }
     }
     window.feeding = window.home && window.dock != nullptr &&
-                     FeedsHere(*window.dock, window.kind, vizes);
+                     FeedsHere(*window.dock, window.dw, vizes);
     if (window.feeding) {
       for (const std::string& type : window.dock->SampledTypes()) want(type);
     }
@@ -533,10 +594,8 @@ bool SpacePanel::HandleInput(const Viewport& viewport, FontStore& fonts) {
       // Dragging right turns the right-hand side towards you, which is a hand
       // on a globe. Negative because this camera is built by rotating (0,0,d)
       // about +y, where the surface and the volume put a -sin(yaw) in the eye
-      // and so get there with a plus.
-      window.yaw -= (middle.x - orbitFrom_.x) * 0.01f;
-      window.pitch -= (middle.y - orbitFrom_.y) * 0.01f;
-      window.pitch = std::clamp(window.pitch, -PI / 2.01f, PI / 2.01f);
+      // and so get there with a plus. A flat one is panned instead.
+      Turn(&window, {middle.x - orbitFrom_.x, middle.y - orbitFrom_.y}, RectFor(orbitView_, viewport, fonts));
       orbitFrom_ = middle;
     }
     if (touchOrbit_) return true;
@@ -554,10 +613,9 @@ bool SpacePanel::HandleInput(const Viewport& viewport, FontStore& fonts) {
     SpaceWindow& window = windows_[orbitView_];
     const Vector2 now = GetMousePosition();
     // Dragging right turns the right-hand side towards you, the way a hand on a
-    // globe does, and the same way round as every other window that turns.
-    window.yaw -= (now.x - orbitFrom_.x) * 0.01f;
-    window.pitch -= (now.y - orbitFrom_.y) * 0.01f;
-    window.pitch = std::clamp(window.pitch, -PI / 2.01f, PI / 2.01f);
+    // globe does, and the same way round as every other window that turns. A
+    // flat one is panned instead.
+    Turn(&window, {now.x - orbitFrom_.x, now.y - orbitFrom_.y}, RectFor(orbitView_, viewport, fonts));
     orbitFrom_ = now;
     return true;
   }
@@ -593,7 +651,7 @@ bool SpacePanel::HandleInput(const Viewport& viewport, FontStore& fonts) {
       // points together, not a claim about them. A spacetime point has no
       // place in a space, so the two kinds never merge.
       for (std::size_t j = 0; dragMoved_ && j < windows_.size(); ++j) {
-        if (j == dragView_ || windows_[j].kind != windows_[dragView_].kind) continue;
+        if (j == dragView_ || windows_[j].dw != windows_[dragView_].dw) continue;
         if (!CheckCollisionPointRec(mouse, RectFor(j, viewport, fonts))) continue;
         for (const PointRef& ref : windows_[dragView_].refs) {
           bool already = false;
@@ -625,6 +683,18 @@ bool SpacePanel::HandleInput(const Viewport& viewport, FontStore& fonts) {
     // The wheel is this window's own, like every other window's.
     if (over) {
       const float wheel = GetMouseWheelMoveV().y;
+      if (wheel != 0.0f && Flat(windows_[i])) {
+        // About the pointer: the point of the plane under it stays under it.
+        SpaceWindow& window = windows_[i];
+        const float  perPixel = window.across / std::max(rect.height, 1.0f);
+        const float  dx = mouse.x - (rect.x + rect.width * 0.5f), dy = mouse.y - (rect.y + rect.height * 0.5f);
+        const float  underX = window.panX + dx * perPixel, underY = window.panY - dy * perPixel;
+        window.across = std::clamp(window.across * std::pow(0.87f, wheel), 1e-3f, 1e4f);
+        const float  now = window.across / std::max(rect.height, 1.0f);
+        window.panX = underX - dx * now;
+        window.panY = underY + dy * now;
+        return true;
+      }
       if (wheel != 0.0f) {
         windows_[i].dist = std::clamp(windows_[i].dist * (1.0f - wheel * 0.08f), 1.0f, 60.0f);
         return true;
@@ -670,10 +740,18 @@ bool SpacePanel::HandleInput(const Viewport& viewport, FontStore& fonts) {
 
 namespace {
 
-Camera3D CameraFor(const SpaceWindow& window) {
+Camera3D CameraFor(const SpaceWindow& window, bool flat) {
   Camera3D camera{};
-  camera.target = {0.0f, 0.0f, 0.0f};
   camera.up = {0.0f, 1.0f, 0.0f};
+  if (flat) {
+    // Straight down on the plane, square on: orthographic, `across` tall.
+    camera.target = {window.panX, window.panY, 0.0f};
+    camera.position = {window.panX, window.panY, 50.0f};
+    camera.fovy = window.across;
+    camera.projection = CAMERA_ORTHOGRAPHIC;
+    return camera;
+  }
+  camera.target = {0.0f, 0.0f, 0.0f};
   camera.fovy = 45.0f;
   camera.projection = CAMERA_PERSPECTIVE;
   camera.position = {0.0f, 0.0f, window.dist};
@@ -689,7 +767,7 @@ bool SpacePanel::Project(std::size_t index, Vector3 at, const Viewport& viewport
   const Rectangle rect = RectFor(index, viewport, fonts);
   if (rect.width <= 1.0f || rect.height <= 1.0f) return false;
   // Projected back through the same shape the scene was drawn at.
-  const Vector2 in = GetWorldToScreenEx(at, CameraFor(windows_[index]),
+  const Vector2 in = GetWorldToScreenEx(at, CameraFor(windows_[index], Flat(windows_[index])),
                                         static_cast<int>(rect.width),
                                         static_cast<int>(rect.height));
   *out = {rect.x + in.x, rect.y + in.y};
@@ -755,14 +833,18 @@ const VizItem* SpacePanel::ItemOf(std::size_t index, const Hit& hit) const {
 
 VizFrame SpacePanel::FrameFor(std::size_t index, Rectangle rect, Vector2 pointer) const {
   const SpaceWindow& window = windows_[index];
-  const Camera3D     camera = CameraFor(window);
+  const Camera3D     camera = CameraFor(window, Flat(window));
   VizFrame frame;
   // The same camera raylib builds for the drawing, so what the viz is told and
   // what it is drawn with agree to the pixel.
   const Matrix view = GetCameraMatrix(camera);
+  const float  aspect = rect.width / std::max(rect.height, 1.0f);
   const Matrix projection =
-      MatrixPerspective(camera.fovy * DEG2RAD, rect.width / std::max(rect.height, 1.0f),
-                        RL_CULL_DISTANCE_NEAR, RL_CULL_DISTANCE_FAR);
+      Flat(window) ? MatrixOrtho(-camera.fovy * 0.5 * aspect, camera.fovy * 0.5 * aspect,
+                                 -camera.fovy * 0.5, camera.fovy * 0.5, RL_CULL_DISTANCE_NEAR,
+                                 RL_CULL_DISTANCE_FAR)
+                   : MatrixPerspective(camera.fovy * DEG2RAD, aspect, RL_CULL_DISTANCE_NEAR,
+                                       RL_CULL_DISTANCE_FAR);
   frame.viewProj = MatrixMultiply(view, projection);
   frame.eye = camera.position;
   frame.size = {rect.width, rect.height};
@@ -771,7 +853,8 @@ VizFrame SpacePanel::FrameFor(std::size_t index, Rectangle rect, Vector2 pointer
                                         static_cast<int>(rect.height));
   frame.rayOrigin = ray.position;
   frame.rayDir = ray.direction;
-  frame.cut = window.cullOutside;
+  // Only Space and Spacetime have walls to cut at.
+  frame.cut = window.cullOutside && DeclaredOf(window) == nullptr;
   frame.limitsMin = {-kLimitX, -kLimitY, -kLimitZ};
   frame.limitsMax = {kLimitX, kLimitY, kLimitZ};
   return frame;
@@ -928,20 +1011,37 @@ void SpacePanel::ActiveVariables(const Viewport& viewport, FontStore& fonts,
 void SpacePanel::DrawScene(std::size_t index, Rectangle rect,
                            const std::vector<std::pair<std::string, const VizGpu*>>& vizes) {
   const SpaceWindow& window = windows_[index];
-  // Drawn at the window's size on screen, up to the size of the target -- a
-  // window bigger than that is drawn at the target's size and stretched. The
-  // target is the windows' shape, so the region drawn into is always a corner of
-  // it with the same proportions, and the camera's aspect comes out right.
-  const float fit = std::min(1.0f, static_cast<float>(targetWidth_) / std::max(rect.width, 1.0f));
-  const int   wide = std::min(targetWidth_, static_cast<int>(rect.width * fit));
-  const int   tall = std::min(targetHeight_, static_cast<int>(rect.height * fit));
-  if (wide <= 1 || tall <= 1) return;
+  // **Only what is on screen, at the screen's own pixels.** The part of the
+  // window inside the screen is drawn where it is, through the matching part of
+  // the window's whole view -- so zoomed in on one corner of a big window, only
+  // that corner is drawn, and nothing is stretched.
+  const int screenW = ScreenWidth(), screenH = ScreenHeight();
+  if (rect.width <= 1.0f || rect.height <= 1.0f || screenW <= 0 || screenH <= 0) return;
+  EnsureTarget(screenW, screenH);
+  const int x0 = std::max(0, static_cast<int>(std::floor(rect.x)));
+  const int y0 = std::max(0, static_cast<int>(std::floor(rect.y)));
+  const int x1 = std::min(screenW, static_cast<int>(std::ceil(rect.x + rect.width)));
+  const int y1 = std::min(screenH, static_cast<int>(std::ceil(rect.y + rect.height)));
+  const int wide = x1 - x0, tall = y1 - y0;
+  if (wide <= 0 || tall <= 0) return;
+  const int below = screenH - y1;   // the same rows, counted from the target's bottom
 
-  const Camera3D camera = CameraFor(window);
+  const mathprogram::WindowDecl* declared = DeclaredOf(window);
+  const bool                     flat = Flat(window);
+  const Camera3D camera = CameraFor(window, flat);
+  // The window's frustum, as BeginMode3D would make it, cut down to the part of
+  // the window that is on screen. A flat one's is a box, `across` tall.
+  const double nearZ = RL_CULL_DISTANCE_NEAR, farZ = RL_CULL_DISTANCE_FAR;
+  const double top = flat ? camera.fovy * 0.5 : nearZ * std::tan(camera.fovy * 0.5 * DEG2RAD);
+  const double right = top * rect.width / rect.height;
+  const double u0 = (x0 - rect.x) / rect.width, u1 = (x1 - rect.x) / rect.width;
+  const double t0 = (y0 - rect.y) / rect.height, t1 = (y1 - rect.y) / rect.height;
+  const double l = -right + 2.0 * right * u0, r = -right + 2.0 * right * u1;
+  const double tp = top - 2.0 * top * t0, bt = top - 2.0 * top * t1;
 
   const Vector3 limitsMin = {-kLimitX, -kLimitY, -kLimitZ};
   const Vector3 limitsMax = {kLimitX, kLimitY, kLimitZ};
-  const float   cull = window.cullOutside ? 1.0f : 0.0f;
+  const float   cull = window.cullOutside && declared == nullptr ? 1.0f : 0.0f;
   const float   exemptOn = 1.0f;
 
   SetShaderValue(solid_, solid_.locs[SHADER_LOC_VECTOR_VIEW], &camera.position,
@@ -953,28 +1053,59 @@ void SpacePanel::DrawScene(std::size_t index, Rectangle rect,
   RenderTexture2D into = target_;
   if (msaa_.framebuffer != 0) into.id = msaa_.framebuffer;
   BeginTextureMode(into);
-  rlViewport(0, targetHeight_ - tall, wide, tall);
+  rlEnableScissorTest();
+  rlScissor(x0, below, wide, tall);
   ClearBackground(BLANK);
+  // A declared window's background: its two colours, top to bottom of the
+  // window -- drawn in the window's own place, before the view is narrowed.
+  if (declared != nullptr) {
+    const auto colour = [](const float* c) {
+      return Color{static_cast<unsigned char>(std::clamp(c[0], 0.0f, 1.0f) * 255.0f),
+                   static_cast<unsigned char>(std::clamp(c[1], 0.0f, 1.0f) * 255.0f),
+                   static_cast<unsigned char>(std::clamp(c[2], 0.0f, 1.0f) * 255.0f), 255};
+    };
+    DrawRectangleGradientV(static_cast<int>(std::floor(rect.x)), static_cast<int>(std::floor(rect.y)),
+                           static_cast<int>(std::ceil(rect.width)) + 1,
+                           static_cast<int>(std::ceil(rect.height)) + 1, colour(declared->top),
+                           colour(declared->bottom));
+    rlDrawRenderBatchActive();
+  }
+  rlViewport(x0, below, wide, tall);
   BeginMode3D(camera);
-  rlViewport(0, targetHeight_ - tall, wide, tall);
+  rlMatrixMode(RL_PROJECTION);
+  rlLoadIdentity();
+  if (flat) {
+    rlOrtho(l, r, bt, tp, nearZ, farZ);
+  } else {
+    rlFrustum(l, r, bt, tp, nearZ, farZ);
+  }
+  rlMatrixMode(RL_MODELVIEW);
+  rlViewport(x0, below, wide, tall);
 
-  // The sky first, with no depth written: it is behind everything by
-  // construction rather than by being far away.
-  skyBall_.materials[0].shader = sky_[window.kind == SpaceKind::Space ? 0 : 1];
-  rlDisableDepthMask();
-  DrawModel(skyBall_, {0.0f, 0.0f, 0.0f}, 1.0f, WHITE);
-  rlEnableDepthMask();
+  if (declared == nullptr) {
+    // The sky first, with no depth written: it is behind everything by
+    // construction rather than by being far away.
+    skyBall_.materials[0].shader = sky_[window.dw == "Space" ? 0 : 1];
+    rlDisableDepthMask();
+    DrawModel(skyBall_, {0.0f, 0.0f, 0.0f}, 1.0f, WHITE);
+    rlEnableDepthMask();
 
-  // The cuboid: walls and floor, exempt from the cut they define.
-  SetShaderValue(solid_, atInfinityLoc_, &exemptOn, SHADER_UNIFORM_FLOAT);
-  DrawModelEx(wall_, {0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, 0.0f,
-              {kLimitX * 2.0f, kLimitY * 2.0f, kLimitZ * 2.0f}, Color{228, 228, 232, 255});
-  DrawCubeWiresV({0.0f, 0.0f, 0.0f}, {kLimitX * 2.0f, kLimitY * 2.0f, kLimitZ * 2.0f}, BLACK);
+    // The cuboid: walls and floor, exempt from the cut they define.
+    SetShaderValue(solid_, atInfinityLoc_, &exemptOn, SHADER_UNIFORM_FLOAT);
+    DrawModelEx(wall_, {0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, 0.0f,
+                {kLimitX * 2.0f, kLimitY * 2.0f, kLimitZ * 2.0f}, Color{228, 228, 232, 255});
+    DrawCubeWiresV({0.0f, 0.0f, 0.0f}, {kLimitX * 2.0f, kLimitY * 2.0f, kLimitZ * 2.0f}, BLACK);
+  }
 
   // And the values, and the spread a function is being fed with: every value
   // in the window drawn by its type's viz, in one call per piece of it. A
   // sample is drawn exactly as a value is.
-  const VizFrame frame = FrameFor(index, rect, hover::Pointer());
+  // The vizes draw through the same cut-down view, in the same pixels.
+  VizFrame frame = FrameFor(index, rect, hover::Pointer());
+  frame.viewProj = MatrixMultiply(GetCameraMatrix(camera), flat ? MatrixOrtho(l, r, bt, tp, nearZ, farZ)
+                                                                  : MatrixFrustum(l, r, bt, tp, nearZ, farZ));
+  frame.size = {static_cast<float>(wide), static_cast<float>(tall)};
+  frame.pointer = {hover::Pointer().x - static_cast<float>(x0), hover::Pointer().y - static_cast<float>(y0)};
   for (const auto& [type, viz] : vizes) {
     if (const VizPane* pane = PaneFor(index, type); viz != nullptr && pane != nullptr) {
       pane->Draw(*viz, frame);
@@ -982,16 +1113,20 @@ void SpacePanel::DrawScene(std::size_t index, Rectangle rect,
   }
 
   EndMode3D();
+  rlDisableScissorTest();
   EndTextureMode();
   if (msaa_.framebuffer != 0) glext::Resolve(msaa_, target_.id);
   // Resolving leaves the window bound; a frame being rendered is not there.
   ResumeOuterTarget();
 
-  // Right side up: a render texture is bottom-up, and only its top-left corner
-  // was drawn into.
-  const Rectangle source = {0.0f, static_cast<float>(targetHeight_ - tall),
-                            static_cast<float>(wide), -static_cast<float>(tall)};
-  DrawTexturePro(target_.texture, source, rect, {0.0f, 0.0f}, 0.0f, WHITE);
+  // Right side up: a render texture is bottom-up. Only the part drawn, where it
+  // was drawn.
+  const Rectangle source = {static_cast<float>(x0), static_cast<float>(below), static_cast<float>(wide),
+                            -static_cast<float>(tall)};
+  DrawTexturePro(target_.texture, source,
+                 {static_cast<float>(x0), static_cast<float>(y0), static_cast<float>(wide),
+                  static_cast<float>(tall)},
+                 {0.0f, 0.0f}, 0.0f, WHITE);
 }
 
 void SpacePanel::Draw(const Viewport& viewport, FontStore& fonts, VizStore& vizes) {
@@ -1020,7 +1155,7 @@ void SpacePanel::Draw(const Viewport& viewport, FontStore& fonts, VizStore& vize
     // How each type is drawn here is a viz, the canvas's own or a built-in one.
     std::vector<std::pair<std::string, const VizGpu*>> drawn;
     for (const std::string& type : windows_[i].types) {
-      drawn.emplace_back(type, vizes.Find(type, DwName(windows_[i].kind)));
+      drawn.emplace_back(type, vizes.Find(type, windows_[i].dw));
     }
     // Which one blinks: the one being dragged, or else the one under the
     // pointer -- asked of last frame's answers, before this frame's values go in.
@@ -1038,7 +1173,7 @@ void SpacePanel::Draw(const Viewport& viewport, FontStore& fonts, VizStore& vize
     const Vector2 aim = hover::Pointer();
     const bool    hovered = carried || CheckCollisionPointRec(aim, rect) || PointOnRim(rect, aim);
     if (hovered || windows_[i].selected) DrawRim(rect, viewport.Zoom(), hovered);
-    if (hovered) windowname::Offer(rect, DwName(windows_[i].kind));
+    if (hovered) windowname::Offer(rect, windows_[i].dw.c_str());   // the window outlives the frame
   }
 }
 
@@ -1123,7 +1258,7 @@ bool SpacePanel::BeginPullOut(CodeBlock* block, const std::string& name, Vector2
 
   SpaceWindow made;
   const SpaceWindow& source = windows_[from];
-  made.kind = source.kind;
+  made.dw = source.dw;
   made.yaw = source.yaw;
   made.pitch = source.pitch;
   made.dist = source.dist;

@@ -606,8 +606,12 @@ conjugate.
   map seen from above. The eye never goes below the plane.
 - **A volume starts turned**, since a volume seen square is a wash with no depth.
   Its cube is drawn, so you can tell how big it is and which way it faces.
-  **The right button turns it, as every window that turns does; the left pans
-  the cloud** within the cube, in the plane you are looking at. The cube stays
+  **The right button turns it, as every window that turns does** -- as a ball
+  under the pointer: each moment's move turns it about the line through its
+  middle that lies across the way it is looked at (straight out of the window;
+  in VR, from the cube to the eyes) and at right angles to the move, by as much
+  as the pointer moved, so the side facing you follows the pointer. **The left
+  pans the cloud** within the cube, in the plane you are looking at. The cube stays
   put -- it says which way the cloud faces, not where it is -- and what moves
   is the function's argument, the cube's middle. **A small wireframe sphere
   marks that middle** while the argument is pointed at (there or in the box) or
@@ -934,6 +938,29 @@ function on the canvas is drawn by a viz.
 - **A helper written in one viz box, for another**: shared helpers go in an
   ordinary box.
 - **Several dws from one window**: a window names one.
+
+### Windows a canvas declares
+
+**A canvas can have windows of its own**, for vizes nothing built in has a place
+for: `DisplayWindow("LieCircleGeometry", 2);` on a line of its own, in any box,
+and `Viz(Bi, "LieCircleGeometry")` then draws into it. What a declared window
+says is its name, **flat or with depth (2 or 3)**, and **the two colours its
+background goes between**, top to bottom: `vec3(...)` or `Color(...)` after the
+dimensions. Left out, they are chosen from its name -- a pale tint above and a
+deeper one of a neighbouring hue below, so the same name always looks the same;
+with only one given, a deeper one of it goes below. Otherwise it is a window
+like Space: a box gets one if any of its values has a viz for it, and they all
+go in it; pulled out, merged, docked and kept as Space windows are. **With
+depth** it has Space's camera -- perspective, orbiting on the right button,
+nearer and further on the wheel -- and its light, and nothing else: no sky, no
+walls, no cut. **Flat** it is looked at square on, a plane panned on the right
+button and zoomed about the pointer on the wheel, and what is in it is its own
+colour. The first box to declare a name has it; a declaration of a built-in
+window's name is an error, and so is a window that is neither 2 nor 3.
+
+Not every built-in window can be written this way yet -- the number line has
+too much of its own -- and the ones that can are not yet. What a declared
+window will be able to say next is in `TODO.md`.
 
 ### Space and spacetime
 
@@ -1381,7 +1408,9 @@ arrive by being dropped on the app (or from the menu, for a tablet).
   while you type, and before another canvas opens or the app closes. **Opening a
   canvas is not a change**, so looking at a file never rewrites it.
 - **Nothing made here is only in memory**: a canvas with no file gets an untitled
-  one. Ctrl+S gives it a name, or says "now".
+  one. Ctrl+S gives it a name, or says "now". **Closing the app on one that never
+  got a name asks for one** (Save As); cancelling means it was not meant to be
+  kept, and its untitled file goes. An empty one goes without asking.
 - **The Escape menu has no title.** It lists recent canvases (a fact about you, not
   about a canvas, so kept with your settings; ones that are gone are left out).
   Its last button is fullscreen -- borderless, not exclusive and not always on top,

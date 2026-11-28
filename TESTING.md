@@ -8,12 +8,25 @@ now and then whether one group fits the time there is.
 Grouped by what has to be set up, so the time there is can go on a group that
 fits it.
 
-## Desktop only -- about five minutes
+## Desktop only -- about ten minutes
 
-- **Panning a volume.** In `sketches/volume.sketch`, left-drag inside the
-  volume: the cloud moves with the pointer, the cube's edges stay where they
+- **Closing a new canvas asks for a name.** Escape > New canvas, type something,
+  close the window: Save As comes up. Cancel, and it should not be in Recent
+  next time; do it again and save, and it should be where you saved it. A new
+  canvas left empty closes without asking.
+- **A window of your own.** In a box, `DisplayWindow("Circles", 2);`; in another,
+  `Viz(float, "Circles");` with a `mesh` and a `vert` (a ring of radius `v` is a
+  good start); in a third, a couple of `float`s. They should get a Circles
+  window with a gradient behind it; right-drag pans it, the wheel zooms about
+  the pointer. Then `DisplayWindow("Blocks", 3);` and a viz there: the window
+  orbits on the right button and its values are lit. Your LieCircleGeometry
+  sketch (in Recent) is the real test.
+
+- **Panning a volume** -- now also with the caret in its box, which stopped it
+  before. In `sketches/volume.sketch`, left-drag inside the volume: the cloud moves with the pointer, the cube's edges stay where they
   are, and a small sphere shows at the middle (and `q` lights up in the box).
-  Right-drag still turns it. Hover `q` in the box: the sphere shows. Hover an
+  Right-drag turns it as a ball under the pointer: the near side follows the
+  pointer whichever way it is dragged. Hover `q` in the box: the sphere shows. Hover an
   edge of the cube: a Recentre button comes up top right; pressing it puts the
   cloud, the turn and the zoom back.
 - **The way back.** Pan right off everything: a blue arrow at the window's edge

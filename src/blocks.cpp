@@ -2086,7 +2086,10 @@ void CodeBlock::SetComponentValues(const std::string& name, const std::vector<fl
                                       variables[i].kind != mathprogram::Kind::Point)) {
       continue;
     }
-    program_.SetComponents(i, parts, ExecutedUpTo());
+    // A function's argument has one number for it, whatever line the box is
+    // being read at -- with the caret above the function, nothing would govern
+    // there, and a drag would move nothing.
+    program_.SetComponents(i, parts, variables[i].argument ? -1 : ExecutedUpTo());
     return;
   }
 }

@@ -1,13 +1,13 @@
 sketchbook 3
-view -1.33148 1601.3 1.36552
+view -202.374 783.609 0.857981
 aspect 1.5
-block -1383.78 -461.261 34 0 1 0 0 1000 0
+block -1383.78 -461.261 34 0 1 0 0 1000 0 55
 > \text Vizes of Cl(3,0,1)
 end
-block -1306.91 -307.507 22 0 0 0 0 1000 0
+block -1306.91 -307.507 22 0 0 0 0 1000 0 56
 > \text How the values of this algebra are drawn, on every canvas that works in it -- unless that canvas writes its own viz for the same type and window. Edit a box here and it is what every such canvas draws.
 end
-block -1306.91 1691.29 26 0 0 0 0 0 0
+block -1306.91 1691.29 26 0 0 0 0 0 0 57
 > Cl(3,0,1);
 > Tri a;
 > Tri b;
@@ -24,7 +24,7 @@ val b.e023 2.38321
 val b.e123 1
 val d 0.0181979
 end
-block 615.014 461.261 12.126 0 0 0 0 0 0
+block 615.014 461.261 12.126 0 0 0 0 0 0 58
 > Viz(Tri, "Space");
 > // A point is a pair of cupped hands where the point is, mirrored when its
 > // weight (e123) is negative. A point at infinity has no position, only a
@@ -99,7 +99,7 @@ block 615.014 461.261 12.126 0 0 0 0 0 0
 >   return e123 + p.x * e023 + p.y * e013 + p.z * e012;
 > }
 end
-block -884.083 499.699 15.8141 0 0 0 0 0 0
+block -884.083 499.699 15.8141 0 0 0 0 0 0 59
 > Viz(Bi,"Space");
 > 
 > // A line is a long thin cylinder along it. The mesh is built along y, then
@@ -155,7 +155,7 @@ block -884.083 499.699 15.8141 0 0 0 0 0 0
 >   return p1 & p2;
 > }
 end
-block -1383.78 0 26 0 0 0 0 0 0
+block -1383.78 0 26 0 0 0 0 0 0 60
 > // helpers
 > 
 > vec3 triToVec3( in Tri t)  { return vec3(t.e023, t.e013, t.e012) / t.e123; }
@@ -165,6 +165,29 @@ block -1383.78 0 26 0 0 0 0 0 0
 > Even cheapSqrt(in Even r) {
 >   return 1. + r / sqrt(spinorNormSq(r)); 
 > }
+val triToVec3:t.e012 0.401496
+val triToVec3:t.e013 1.65767
+val triToVec3:t.e023 0.889358
+val triToVec3:t.e123 1
+val triFromVec3:v.x 0
+val triFromVec3:v.y 0
+val triFromVec3:v.z 0
+val spinorNormSq:r.e -0.86
+val spinorNormSq:r.e01 0.17
+val spinorNormSq:r.e02 -0.8
+val spinorNormSq:r.e12 -0.87
+val spinorNormSq:r.e03 0.52
+val spinorNormSq:r.e13 -0.16
+val spinorNormSq:r.e23 -0.09
+val spinorNormSq:r.e0123 -0.51
+val cheapSqrt:r.e -0.86
+val cheapSqrt:r.e01 0.17
+val cheapSqrt:r.e02 -0.8
+val cheapSqrt:r.e12 -0.87
+val cheapSqrt:r.e03 0.52
+val cheapSqrt:r.e13 -0.16
+val cheapSqrt:r.e23 -0.09
+val cheapSqrt:r.e0123 -0.51
 end
 axis 1 0 0 -0.0637 4 2 1 0
 ref 2 d
@@ -177,5 +200,6 @@ point 2 a
 point 2 b
 point 2 c
 space 0 1 0 0 5 1.09 -0.25 16 1 1 1
+point 5 triToVec3:t
 space 0 0 1306.91 461.261 3 1.09 -0.25 16 1 1 1
 space 0 1 0 0 4 1.09 -0.25 15.5891 1 1 1

@@ -27,7 +27,7 @@ flags: `--screenshot <file.png> --frames <n> --width <w> --height <h>`,
 `--open <file>`, `--vr`, `--verbose`, `--assemble <file>`, `--describe`, `--converse "..."`,
 `--animate_text_transition "<code>" ["<code or $latex$>"]`, `--edit <recording>`
 (with `--playhead <s>`, `--play`, `--edit-keys`), `--list-devices`; `--dev-keys`
-has `record`, `menu`, `match` (the camera-matching screen, without VR), `newbox:`, `drop`, `pan:`, `zoom:factor,seconds`, `volpan:dx,dy` (the first volume panned), `wait:frames`. **Never record with the real
+has `record`, `menu`, `match` (the camera-matching screen, without VR), `newbox:`, `drop`, `pan:`, `zoom:factor,seconds`, `volpan:dx,dy` (the first volume panned), `mouse:x,y,down` (the mouse injected from the next frame on, as the VR pointer is), `wait:frames`. **Never record with the real
 camera or microphone in a test**: set `SKETCHBOOK_TEST_CAPTURE=1`.
 How to test on this machine
 without disturbing Hamish's own session is in `TECHNICAL.md`, *Building and
@@ -50,6 +50,8 @@ testing* -- read it before launching anything.
   a fact stated in two places drifts.
 - **If a request contradicts `DESIGN.md`, say so before implementing it.** A
   contradiction left standing is how the vizes drifted (`DESIGN.md` §9).
+- **`TODO.md` is what is decided on in outline and not built yet**; an item goes
+  when it is built or dropped.
 - **`TESTING.md` is what Hamish still has to try**, grouped by what it needs set
   up (desktop, webcam, headset). Add to it whatever is built that only he can
   check; take off what has been tried. While it has anything in it, end every

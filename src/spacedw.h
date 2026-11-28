@@ -57,7 +57,9 @@ struct SpaceWindow {
   // How big it is when it is not docked, as a multiple of where every window of
   // its kind starts. Its grip sets it (grip.h).
   float size = 1.0f;
-  SpaceKind             kind = SpaceKind::Space;
+  // Which window this is: "Space", "Spacetime", or one the canvas declares
+  // (`DisplayWindow(...)`, mathprogram::WindowDecl).
+  std::string           dw = "Space";
   bool                  docked = true;
   Vector2               worldPos{};
   std::vector<PointRef> refs;
@@ -72,6 +74,10 @@ struct SpaceWindow {
   float yaw = 1.09f;
   float pitch = -0.25f;
   float dist = 16.0f;
+  // A flat one's view instead: the point at its middle, and how much of the
+  // plane its height shows.
+  float panX = 0.0f, panY = 0.0f;
+  float across = 6.0f;
 
   // Whether things outside the cuboid are cut away. The cuboid is a window into
   // the space rather than a box containing it, so what falls outside it is
@@ -112,6 +118,13 @@ class SpacePanel : public Flanking, public Resizable {
   // releases it first, by hand.
   void ReleaseGpu();
 
+  // **The windows the canvas declares** (`DisplayWindow("Circles", 2);`): each
+  // is a window like Space -- every value of a box with a viz for it goes in --
+  // but with a gradient behind it rather than a sky and walls, and either flat
+  // (an orthographic view, panned and zoomed) or with depth (Space's orbiting
+  // camera and its light).
+  void SetDeclared(std::vector<mathprogram::WindowDecl> declared) { declared_ = std::move(declared); }
+
   // Which values go where. A value goes in if its type has a viz for this kind
   // of window -- which `vizes` knows without compiling one.
   bool Sync(const Blocks& blocks, const VizStore& vizes);
@@ -122,7 +135,7 @@ class SpacePanel : public Flanking, public Resizable {
   void Draw(const Viewport& viewport, FontStore& fonts, VizStore& vizes);
 
   // Where a named value's marker is, so that pointing at its name in the code
-  // lights it up from the other end, as AxisPanel::MarkerFor does.
+  // lights it up from the other end, as NumberlinePanel::MarkerFor does.
   bool MarkerFor(const CodeBlock* block, const std::string& name, const Viewport& viewport,
                  FontStore& fonts, Vector2* out) const;
 
@@ -275,6 +288,12 @@ class SpacePanel : public Flanking, public Resizable {
   RenderTexture2D target_{};
   // The shared target, 16:9 like the windows drawn into it, so the projection
   // it gives the camera is already the right shape.
+  void            EnsureTarget(int width, int height);
+  // The declared window a window is, if it is one; and whether it is flat.
+  const mathprogram::WindowDecl* DeclaredOf(const SpaceWindow& window) const;
+  bool                           Flat(const SpaceWindow& window) const;
+  void                           Turn(SpaceWindow* window, Vector2 by, Rectangle rect) const;
+  std::vector<mathprogram::WindowDecl> declared_;
   int             targetWidth_ = 0;
   int             targetHeight_ = 0;
   Shader          sky_[2]{};

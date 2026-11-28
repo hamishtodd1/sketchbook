@@ -49,6 +49,7 @@ enum class Kind {
   Algebra,      // `Cl(3,0,1);` -- which algebra the box works in
   Viz,          // `Viz(Tri, "Space");` -- this box draws that type, rather than using it
   Samples,      // `Samples(float, 24);` -- this box spreads that type out
+  Window,       // `DisplayWindow("Circles", 2);` -- the canvas has a window of that name
   Signature,    // `vec3 swirl(vec2 p) {` -- an arrow between two spaces
   Prototype,    // `vec3 swirl(vec2 p);` -- the same arrow, with no body given
   Return,       // `return <expr>;` -- what the function it is in comes to
@@ -60,7 +61,10 @@ struct Line {
   std::string type;            // "float" / "double", for declarations
   std::string name;            // the variable declared or assigned; the type a Viz draws
   bool        hasInitialiser = false;
-  int         count = 0;       // Samples: how many of them
+  int         count = 0;       // Samples: how many of them; Window: 2 or 3, its dimensions
+  // Window: its background's two colours, three numbers each, if they were
+  // given -- none, three or six.
+  std::vector<float> numbers;
   // Viz: the window was named without its quotes, `Viz(Tri, Space);`, which is
   // a mistake to report rather than a line to compile.
   bool        unquoted = false;

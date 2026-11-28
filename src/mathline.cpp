@@ -3,6 +3,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <cstdio>
 #include <memory>
 #include <vector>
@@ -811,6 +812,74 @@ bool ParseVizSigil(std::string_view line, std::string* type, std::string* window
   return true;
 }
 
+// `DisplayWindow("Circles", 2, vec3(0.9, 0.95, 1.0), vec3(0.7, 0.8, 0.9));` -- the
+// line that says the canvas has a window of that name, flat (2) or with depth
+// (3), and the two colours its background goes between, top to bottom; the
+// colours may be left out. Hand-parsed like the other sigils: a statement about
+// the canvas, which never reaches a compiler. `dims` is whatever number was
+// written, for the build to say if it is not 2 or 3.
+bool ParseWindowSigil(std::string_view line, std::string* name, int* dims,
+                      std::vector<float>* colours) {
+  std::size_t at = line.find_first_not_of(" \t");
+  if (at == std::string_view::npos || line.compare(at, 14, "DisplayWindow(") != 0) return false;
+  at += 14;
+  const auto skip = [&] { while (at < line.size() && (line[at] == ' ' || line[at] == '\t')) ++at; };
+  skip();
+  if (at >= line.size() || line[at] != '"') return false;
+  const std::size_t from = ++at;
+  while (at < line.size() && line[at] != '"') ++at;
+  if (at >= line.size() || at == from) return false;
+  const std::string_view called = line.substr(from, at - from);
+  ++at;
+  skip();
+  if (at >= line.size() || line[at] != ',') return false;
+  ++at;
+  skip();
+  const std::size_t number = at;
+  while (at < line.size() && line[at] >= '0' && line[at] <= '9') ++at;
+  if (at == number) return false;
+  const int written = std::atoi(std::string(line.substr(number, at - number)).c_str());
+  std::vector<float> given;
+  for (;;) {
+    skip();
+    if (at < line.size() && line[at] == ')') break;
+    if (at >= line.size() || line[at] != ',') return false;
+    ++at;
+    skip();
+    // A colour: `vec3(r, g, b)` or `Color(r, g, b)`, nought to one.
+    std::size_t open = line.find('(', at);
+    if (open == std::string_view::npos) return false;
+    const std::string_view head = line.substr(at, open - at);
+    if (head != "vec3" && head != "Color") return false;
+    at = open + 1;
+    for (int k = 0; k < 3; ++k) {
+      skip();
+      const std::string rest(line.substr(at));
+      char*             end = nullptr;
+      const float       v = std::strtof(rest.c_str(), &end);
+      if (end == rest.c_str()) return false;
+      at += static_cast<std::size_t>(end - rest.c_str());
+      given.push_back(v);
+      skip();
+      if (k < 2) {
+        if (at >= line.size() || line[at] != ',') return false;
+        ++at;
+      }
+    }
+    if (at >= line.size() || line[at] != ')') return false;
+    ++at;
+  }
+  ++at;   // the closing parenthesis
+  skip();
+  if (at < line.size() && line[at] == ';') ++at;
+  if (line.find_first_not_of(" \t", at) != std::string_view::npos) return false;
+  if (given.size() > 6) return false;
+  *name = std::string(called);
+  *dims = written;
+  *colours = std::move(given);
+  return true;
+}
+
 // `Samples(float, 24);` -- the line that says this box spreads that type out,
 // and how thickly. Hand-parsed like the other two sigils, because it is a
 // statement about the box and never reaches a compiler.
@@ -1170,6 +1239,22 @@ static Line ParseCode(std::string_view source, const clifford::Signature& sig,
     line.name = where.empty() ? drawn : (drawn + "@" + where);
     line.unquoted = !quoted;
     return line;
+  }
+
+  // Declaring a window is a statement about the canvas, as choosing the algebra
+  // is: the window's name is in quotes, so it too is asked before tokenizing.
+  {
+    std::string        called;
+    int                dims = 0;
+    std::vector<float> colours;
+    if (ParseWindowSigil(source, &called, &dims, &colours)) {
+      line.kind = Kind::Window;
+      line.name = called;
+      line.count = dims;
+      line.numbers = std::move(colours);
+      line.latex = "\\mathrm{window}\\;\\text{" + called + "}";
+      return line;
+    }
   }
 
   bool tokenizeOk = false;

@@ -8,6 +8,7 @@
 // that makes it compile is injected here, never in their text.
 #pragma once
 
+#include <algorithm>
 #include <functional>
 #include <map>
 #include <set>
@@ -272,8 +273,33 @@ struct FunctionViz {
 // Everything the boxes of one canvas offer each other, and the one algebra they
 // all work in. `home` is only ever compared, never followed, except by whoever
 // gathered this -- a box can go away between one gathering and the next.
+// **A window the canvas declares**, `DisplayWindow("Circles", 2);`: a display
+// window like the built-in ones, which vizes can name. Flat or with depth, and
+// the two colours its background goes between, top to bottom -- chosen from its
+// name where they were not given (`colours`: how many were).
+struct WindowDecl {
+  std::string name;
+  int         dims = 2;
+  float       top[3] = {0.0f, 0.0f, 0.0f};
+  float       bottom[3] = {0.0f, 0.0f, 0.0f};
+  int         colours = 0;
+
+  bool operator==(const WindowDecl& o) const {
+    return name == o.name && dims == o.dims && colours == o.colours &&
+           std::equal(top, top + 3, o.top) && std::equal(bottom, bottom + 3, o.bottom);
+  }
+};
+
+// The colours a window's background goes between where its declaration left
+// them out: from its name, so the same name always looks the same -- a pale
+// tint above and a deeper one of a neighbouring hue below; with one given, that
+// one above and a deeper one of it below.
+void ChooseBackground(WindowDecl* window);
+
 struct Canvas {
   clifford::Signature         signature = clifford::kDefaultSignature;
+  // The windows declared on it, in the order of the boxes declaring them.
+  std::vector<WindowDecl>     windows;
   // Two boxes naming different algebras. A canvas works in one, so this is an
   // error on every line that names one.
   bool                        algebraClash = false;
@@ -396,6 +422,11 @@ class Program {
   //
   // `Tri@Space`: the type and the window, which is what a viz is keyed by.
   const std::string& vizType() const { return vizType_; }
+  // The window this box declares, if it does -- `DisplayWindow(...)` on a line
+  // of its own, which the compiler never sees. Null if none, or a bad one.
+  const WindowDecl* declaredWindow() const {
+    return windowLine_ >= 0 && (window_.dims == 2 || window_.dims == 3) ? &window_ : nullptr;
+  }
   const vizglsl::Sources& viz() const { return viz_; }
   bool                    writesExample() const { return writesExample_; }
   // What a function nobody gave a body is given, as the page shows it -- or
@@ -484,6 +515,8 @@ class Program {
 
   // The type this box draws, if it is a viz.
   std::string           vizType_;
+  WindowDecl            window_;
+  int                   windowLine_ = -1;
   std::string           glsl_;
 
   std::vector<std::string> functionNames_;
@@ -564,6 +597,11 @@ class Program {
   bool                        writesExample_ = false;
   std::map<int, std::string>  injectedBodies_;
   std::string                 ExampleKey(const Canvas& canvas) const;
+  // For a viz of a declared window: that it is declared, and how. A viz is
+  // built again when its window comes, goes or changes its dimensions.
+  std::string                 WindowKey(const Canvas& canvas) const;
+  // What `ImportsStale` compares the key the box was built with against.
+  std::string                 CurrentKey(const Canvas& canvas) const;
   // Whether each type in `passTypes_` can be drawn, which decides its passes.
   std::string                 DrawnKey(const Canvas& canvas) const;
   std::string WriteImports(const std::vector<const SharedValue*>& values,

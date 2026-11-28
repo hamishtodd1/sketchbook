@@ -16,7 +16,7 @@ namespace sb::vizglsl {
 namespace {
 
 // The windows that ask for a viz, as a viz box names them.
-const char* const kWindows[] = {"Space",   "Spacetime", "Axis",   "Plot",    "Plane",
+const char* const kWindows[] = {"Space",   "Spacetime", "Numberline",   "Plot",    "Plane",
                                 "Surface", "Volume",    "Picker", "Cube", "Cylinder"};
 
 // What each standard name is, and which stage it belongs to.
@@ -361,7 +361,8 @@ Sources AssembleFunction(const std::vector<std::string>& lines, const std::strin
   std::string joined;
   for (std::size_t i = 0; i < lines.size(); ++i) {
     const std::string& line = lines[i];
-    const bool sigil = mathline::Parse(line).kind == mathline::Kind::Viz ||
+    const mathline::Kind said = mathline::Parse(line).kind;
+    const bool sigil = said == mathline::Kind::Viz || said == mathline::Kind::Window ||
                        clifford::ParseAlgebra(line, nullptr);
     if (sigil) { joined += "\n"; continue; }
     joined += (inExample[i] ? Rename(line, {{"rand", "sbExampleRand"}}) : line) + "\n";
@@ -423,7 +424,7 @@ std::string FunctionTypeOf(const std::string& in, const std::string& out) {
 }
 
 std::vector<std::string> FunctionWindows(const std::string& type) {
-  if (type == "RToR") return {"Plot", "Axis"};
+  if (type == "RToR") return {"Plot", "Numberline"};
   if (type == "R2ToR") return {"Surface"};
   if (type == "R2ToR3" || type == "R2ToC" || type == "CToR" || type == "CToR3" ||
       type == "CToC") {
@@ -434,7 +435,7 @@ std::vector<std::string> FunctionWindows(const std::string& type) {
 }
 
 int ShapeOf(const std::string& dw) {
-  if (dw == "Axis") return 0;
+  if (dw == "Numberline") return 0;
   if (dw == "Plot") return 1;
   if (dw == "Plane") return 2;
   if (dw == "Surface") return 3;
@@ -451,7 +452,7 @@ std::string Spliced(const std::string& name, const std::string& type, const std:
 }
 
 std::string AtOf(const std::string& dw) {
-  if (dw == "Axis") return "vec2(mix(sbRange.x, sbRange.y, sbVarying.x), 0.0)";
+  if (dw == "Numberline") return "vec2(mix(sbRange.x, sbRange.y, sbVarying.x), 0.0)";
   if (dw == "Plot" || dw == "Plane") {
     return "vec2(mix(sbRange.x, sbRange.y, sbVarying.x), mix(sbVertical.x, sbVertical.y, "
            "sbVarying.y))";
@@ -650,7 +651,7 @@ std::string ExampleRandom() {
 
 Sources Assemble(const std::vector<std::string>& lines, const std::string& type,
                  const std::string& dw, const clifford::Signature& sig,
-                 const std::vector<std::string>& algebraTypes, const std::string& imports,
+                 const std::vector<std::string>& algebraTypes, bool lit, const std::string& imports,
                  const std::string& seed) {
   if (FunctionType(type, nullptr, nullptr)) return AssembleFunction(lines, type, dw, {}, {}, {});
   Sources out;
@@ -736,7 +737,8 @@ Sources Assemble(const std::vector<std::string>& lines, const std::string& type,
   std::string joined;
   for (std::size_t i = 0; i < lines.size(); ++i) {
     const std::string& line = lines[i];
-    const bool sigil = mathline::Parse(line).kind == mathline::Kind::Viz ||
+    const mathline::Kind said = mathline::Parse(line).kind;
+    const bool sigil = said == mathline::Kind::Viz || said == mathline::Kind::Window ||
                        clifford::ParseAlgebra(line, nullptr) || modelLine[i];
     joined += (sigil ? std::string() : line) + "\n";
   }
@@ -908,7 +910,6 @@ Sources Assemble(const std::vector<std::string>& lines, const std::string& type,
   // from over the viewer's shoulder so nothing goes black because the camera
   // came round to the other side of it. A flat dw has nothing to light, and
   // there a viz is simply its colour.
-  const bool lit = (dw == "Space" || dw == "Spacetime");
   const auto fragmentHead = [&](const std::string& common) {
     return
       "#version 430\n"

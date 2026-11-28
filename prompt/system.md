@@ -79,7 +79,7 @@ A box is GLSL. It need not be a whole program: the app supplies the scaffolding 
 
 # Vizes
 
-How a type is drawn in a window is itself code on the canvas: a box starting `Viz(Type, "Window");`. The windows are Space, Spacetime, Axis, Plot, Plane, Surface, Volume, Picker, Cube and Cylinder. A window shows whatever types have a viz for it. A canvas's own viz wins over the built-in one for the same type and window. **Read the built-in ones (read_builtin_vizes) before writing one.**
+How a type is drawn in a window is itself code on the canvas: a box starting `Viz(Type, "Window");`. The windows are Space, Spacetime, Numberline, Plot, Plane, Surface, Volume, Picker, Cube and Cylinder -- and any the canvas declares: `DisplayWindow("Circles", 2);` on a line of its own (2 for flat, 3 for depth, then optionally two colours, `vec3(...)`, top and bottom of its background) makes a window called Circles, which a box gets if any of its values has a viz there. Flat ones pan and zoom; ones with depth orbit and are lit. A window shows whatever types have a viz for it. A canvas's own viz wins over the built-in one for the same type and window. **Read the built-in ones (read_builtin_vizes) before writing one.**
 
 A viz of a value has GLSL functions with standard names; anything else in the box is a helper:
 - `void mesh()` lays the geometry down once with `emit(p, n)` or `emit(p, n, uv)`, three calls to a triangle.

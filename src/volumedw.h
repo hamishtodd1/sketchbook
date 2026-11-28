@@ -93,6 +93,17 @@ class VolumePanel : public Flanking, public Resizable {
   // While they stand somewhere else -- in a video of the room -- the windows
   // are drawn empty.
   void SetStanding(bool standing) { standing_ = standing; }
+  // Where the eyes are, in VR, so a drag turns a volume about a line across the
+  // way it is being looked at: in the screen's frame (x right, y up, z out,
+  // metres from its middle), with the screen's size in metres and the window's
+  // in pixels. Not seen: from straight in front.
+  struct Viewer {
+    bool  seen = false;
+    float head[3] = {0.0f, 0.0f, 0.0f};
+    float size[2] = {0.0f, 0.0f};
+    int   windowWidth = 0, windowHeight = 0;
+  };
+  void SetViewer(const Viewer& viewer) { viewer_ = viewer; }
   // `origin` and the rays are in the cube's own coordinates, its corners at
   // plus and minus one: film (fx, fy) over `rect` looks along
   // fx * right + fy * up + ahead.
@@ -184,7 +195,10 @@ class VolumePanel : public Flanking, public Resizable {
   std::size_t orbitView_ = 0;
   bool        panning_ = false;
   std::size_t panView_ = 0;
+  Vector3     panFrom_{};    // the cube's middle when the pan began
+  Vector2     panMoved_{};   // and how far the pointer has gone since
   bool        standing_ = false;
+  Viewer      viewer_;
   // The recentre button shows near the cube's edges, and lingers long enough
   // to be reached.
   std::size_t recentreView_ = 0;

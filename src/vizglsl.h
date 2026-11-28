@@ -127,9 +127,11 @@ struct Sources {
 // types the box mentions, which have to be written out for it. `imports` is
 // what it takes from its sketch, and `seed` gives the shared values their
 // values at the top of every `main`.
+// `lit`: the window has depth, so what is drawn in it is lit unless it says
+// otherwise; a flat one shows each thing its own colour.
 Sources Assemble(const std::vector<std::string>& lines, const std::string& type,
                  const std::string& dw, const clifford::Signature& sig,
-                 const std::vector<std::string>& algebraTypes,
+                 const std::vector<std::string>& algebraTypes, bool lit,
                  const std::string& imports = std::string(),
                  const std::string& seed = std::string());
 // A viz of a function: `imports` is what it takes from its sketch (functions'

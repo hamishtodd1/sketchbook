@@ -1,6 +1,7 @@
 #include "mathprogram.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <cctype>
 #include <chrono>
 #include <cmath>
@@ -1212,13 +1213,48 @@ std::string Program::ExampleKey(const Canvas& canvas) const {
              : "";
 }
 
-bool Program::ImportsStale(const Canvas& canvas) const {
-  const Taken taken = Take(canvas, wanted_, this, ownNames_);
-  return KeyOf(canvas, taken, definedNames_, saysAlgebra_,
-               DerivedElsewhere(canvas, wanted_, this)) + VizzesKey(functions_, canvas, importedSource_) +
-             ExampleKey(canvas) + DrawnKey(canvas) !=
-         importKey_;
+void ChooseBackground(WindowDecl* window) {
+  const auto hsv = [](float h, float s, float v, float* rgb) {
+    h = h - std::floor(h);
+    for (int k = 0; k < 3; ++k) {
+      const float f = std::fmod(5.0f - 2.0f * static_cast<float>(k) + h * 6.0f, 6.0f);
+      rgb[k] = v - v * s * std::max(0.0f, std::min({f, 4.0f - f, 1.0f}));
+    }
+  };
+  if (window->colours >= 2) return;
+  if (window->colours == 1) {
+    for (int k = 0; k < 3; ++k) window->bottom[k] = window->top[k] * 0.72f;
+    return;
+  }
+  std::uint32_t hash = 2166136261u;
+  for (char c : window->name) {
+    hash ^= static_cast<unsigned char>(c);
+    hash *= 16777619u;
+  }
+  const float hue = static_cast<float>(hash % 360u) / 360.0f;
+  hsv(hue, 0.10f, 0.99f, window->top);
+  hsv(hue + 0.06f, 0.32f, 0.82f, window->bottom);
 }
+
+std::string Program::WindowKey(const Canvas& canvas) const {
+  const std::size_t at = vizType_.find('@');
+  if (at == std::string::npos) return {};
+  const std::string dw = vizType_.substr(at + 1);
+  if (vizglsl::KnownWindow(dw)) return {};
+  for (const WindowDecl& window : canvas.windows) {
+    if (window.name == dw) return "window " + dw + " " + std::to_string(window.dims) + ";";
+  }
+  return "window " + dw + " none;";
+}
+
+std::string Program::CurrentKey(const Canvas& canvas) const {
+  const Taken taken = Take(canvas, wanted_, this, ownNames_);
+  return KeyOf(canvas, taken, definedNames_, saysAlgebra_, DerivedElsewhere(canvas, wanted_, this)) +
+         VizzesKey(functions_, canvas, importedSource_) + ExampleKey(canvas) + DrawnKey(canvas) +
+         WindowKey(canvas);
+}
+
+bool Program::ImportsStale(const Canvas& canvas) const { return CurrentKey(canvas) != importKey_; }
 
 void Program::PullImports(const Canvas& canvas) {
   for (Literal& literal : imported_) {
@@ -1330,6 +1366,8 @@ void Program::Rebuild(const std::vector<std::string>& lines, const Canvas& canva
   // how a value of that type is shown rather than declaring one, so it is
   // assembled entirely differently from here on.
   vizType_.clear();
+  window_ = {};
+  windowLine_ = -1;
   samplerType_.clear();
   samplerCount_ = 0;
   samplerStride_ = 1;
@@ -1360,6 +1398,15 @@ void Program::Rebuild(const std::vector<std::string>& lines, const Canvas& canva
     if (sigil.kind == mathline::Kind::Samples) {
       samplerType_ = sigil.name;
       samplerCount_ = sigil.count;
+    }
+    // And whether it declares a window. The first one counts.
+    if (sigil.kind == mathline::Kind::Window && windowLine_ < 0) {
+      windowLine_ = static_cast<int>(i);
+      window_.name = sigil.name;
+      window_.dims = sigil.count;
+      window_.colours = static_cast<int>(sigil.numbers.size() / 3);
+      for (int k = 0; k < 3 && sigil.numbers.size() >= 3; ++k) window_.top[k] = sigil.numbers[static_cast<std::size_t>(k)];
+      for (int k = 0; k < 3 && sigil.numbers.size() >= 6; ++k) window_.bottom[k] = sigil.numbers[static_cast<std::size_t>(3 + k)];
     }
     joined += raw;
     joined += '\n';
@@ -1400,6 +1447,22 @@ void Program::Rebuild(const std::vector<std::string>& lines, const Canvas& canva
     error_.line = line + 1;
     error_.message = std::move(message);
   };
+  // A window is flat or has depth: nothing else.
+  if (windowLine_ >= 0 && window_.dims != 2 && window_.dims != 3) {
+    variables_.clear();
+    functions_.clear();
+    fail(windowLine_, "a window is flat or has depth: `DisplayWindow(\"" + window_.name +
+                          "\", 2);` or `DisplayWindow(\"" + window_.name + "\", 3);`");
+    importKey_ = CurrentKey(canvas);
+    return;
+  }
+  if (windowLine_ >= 0 && vizglsl::KnownWindow(window_.name)) {
+    variables_.clear();
+    functions_.clear();
+    fail(windowLine_, "there is a window called `" + window_.name + "` already -- call this one something else");
+    importKey_ = CurrentKey(canvas);
+    return;
+  }
   if (!vizType_.empty()) {
     const std::vector<std::string> vizNames = vizglsl::FunctionNames(lines);
     writesExample_ =
@@ -1435,15 +1498,23 @@ void Program::Rebuild(const std::vector<std::string>& lines, const Canvas& canva
     const std::size_t at = vizType_.find('@');
     const std::string type = vizType_.substr(0, at);
     const std::string dw = (at == std::string::npos) ? std::string() : vizType_.substr(at + 1);
-    if (dw.empty() || vizUnquoted || !vizglsl::KnownWindow(dw)) {
+    const auto declared = [&](const std::string& name) {
+      return std::any_of(canvas.windows.begin(), canvas.windows.end(),
+                         [&](const WindowDecl& w) { return w.name == name; });
+    };
+    if (dw.empty() || vizUnquoted || (!vizglsl::KnownWindow(dw) && !declared(dw))) {
       clear();
+      std::string windows = vizglsl::KnownWindows();
+      for (const WindowDecl& w : canvas.windows) windows += ", " + w.name;
       fail(vizLine, dw.empty() ? "a viz names the window it is drawn in, `Viz(" + type +
-                                     ", \"Space\");` -- the windows are " +
-                                     vizglsl::KnownWindows()
+                                     ", \"Space\");` -- the windows are " + windows
                     : vizUnquoted ? "a window's name goes in quotes: `Viz(" + type + ", \"" + dw +
                                         "\");`"
-                                  : "there is no window called `" + dw +
-                                        "` -- the windows are " + vizglsl::KnownWindows());
+                                  : "there is no window called `" + dw + "` -- the windows are " +
+                                        windows + ", and `DisplayWindow(\"" + dw +
+                                        "\", 2);` in a box would make one");
+      // Built again once the window is declared.
+      importKey_ = CurrentKey(canvas);
       return;
     }
     if (!ExampleKey(canvas).empty()) {
@@ -1452,7 +1523,7 @@ void Program::Rebuild(const std::vector<std::string>& lines, const Canvas& canva
       ownNames_.clear();
       derivedElsewhere_.clear();
       importKey_ = KeyOf(canvas, Taken{}, definedNames_, saysAlgebra_, derivedElsewhere_) +
-                   ExampleKey(canvas);
+                   ExampleKey(canvas) + WindowKey(canvas);
       int at = 0;
       const std::vector<std::pair<int, int>> vizSpans = vizglsl::FunctionSpans(lines);
       for (std::size_t i = 0; i < vizNames.size() && i < vizSpans.size(); ++i) {
@@ -1579,7 +1650,8 @@ void Program::Rebuild(const std::vector<std::string>& lines, const Canvas& canva
       for (const Literal& literal : imported_) declare(literal);
       for (const Variable& variable : knobs) declare(variable.literals.front());
       importKey_ = KeyOf(canvas, taken, definedNames_, saysAlgebra_, derivedElsewhere_) +
-                   VizzesKey(functions_, canvas, importedSource_) + ExampleKey(canvas);
+                   VizzesKey(functions_, canvas, importedSource_) + ExampleKey(canvas) +
+                   WindowKey(canvas);
       viz_ = vizglsl::AssembleFunctionViz(made, type, dw, imports, renames, uniforms);
       variables_ = std::move(knobs);
       if (!viz_.error.empty()) {
@@ -1857,7 +1929,7 @@ void Program::Rebuild(const std::vector<std::string>& lines, const Canvas& canva
     // So does the line that says what this box draws, and the line that says
     // how its space is spread out -- and a mesh that is a model file.
     if (line.kind == mathline::Kind::Viz || line.kind == mathline::Kind::Samples ||
-        modelLine[static_cast<std::size_t>(thisLine)]) {
+        line.kind == mathline::Kind::Window || modelLine[static_cast<std::size_t>(thisLine)]) {
       shaderBody += "\n";
       shaderFunctions += "\n";
       continue;
@@ -2591,7 +2663,7 @@ void Program::Rebuild(const std::vector<std::string>& lines, const Canvas& canva
   }
   importKey_ = KeyOf(canvas, taken, definedNames_, saysAlgebra_, derivedElsewhere_) +
                VizzesKey(functions_, canvas, importedSource_) + ExampleKey(canvas) +
-               DrawnKey(canvas);
+               DrawnKey(canvas) + WindowKey(canvas);
 
   std::string importSeed;
   std::string imports = WriteImports(taken.values, taken.functions, &importSeed);
@@ -2732,7 +2804,11 @@ void Program::Rebuild(const std::vector<std::string>& lines, const Canvas& canva
     for (std::size_t i = 0; i < made.size(); ++i) {
       if (modelLine[i]) made[i] = lines[i];
     }
-    viz_ = vizglsl::Assemble(made, vizOf, vizIn, signature, algebraTypes, imports + declared,
+    // Lit where the window has depth: the two built-in spaces, and a declared
+    // window of three dimensions.
+    bool lit = vizIn == "Space" || vizIn == "Spacetime";
+    for (const WindowDecl& w : canvas.windows) lit = lit || (w.name == vizIn && w.dims == 3);
+    viz_ = vizglsl::Assemble(made, vizOf, vizIn, signature, algebraTypes, lit, imports + declared,
                              importSeed + runRewritten);
     if (!viz_.error.empty()) {
       variables_ = std::move(variables);

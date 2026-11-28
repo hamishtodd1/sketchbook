@@ -1,11 +1,21 @@
 sketchbook 3
-view 0 0 1
-grid 1
+view -16.2822 176.599 1.71671
 aspect 1.5
-block -420 -220 26 0 0 0 0 0 0
+block -422.822 -211.411 26 0 0 0 0 0 0 54
 > Cl(3,0,1);
 > Tri P;
 > float k;
 > Tri Q = k * P;
 > float m = Q | Q;
+val P.e012 -0.694505
+val P.e013 -0.192027
+val P.e023 -2.25046
+val P.e123 1
+val k 0.2
 end
+axis 1 0 0 0.116692 0.726879 0 1 0
+ref 0 k
+ref 0 m
+space 0 1 0 0 0 1.09 -0.25 16 1 1 1
+point 0 P
+point 0 Q

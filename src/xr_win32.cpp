@@ -2141,6 +2141,19 @@ void Session::SetCamera(const float position[3]) {
 
 bool Session::RoomLasts() const { return state_ && state_->roomLasts; }
 
+bool Session::HeadOnScreen(float at[3], float size[2]) const {
+  if (!state_ || !state_->headKnown || !state_->placed) return false;
+  const State& s = *state_;
+  const V3 local = Rotate(Conjugate(s.screenPose.orientation),
+                          From(s.headPose.position) - From(s.screenPose.position));
+  at[0] = local.x;
+  at[1] = local.y;
+  at[2] = local.z;
+  size[0] = s.screenWidth;
+  size[1] = s.screenHeight;
+  return true;
+}
+
 bool Session::TakeRoomMoved() {
   if (!state_ || !state_->roomMoved) return false;
   state_->roomMoved = false;

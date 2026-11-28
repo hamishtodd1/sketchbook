@@ -184,8 +184,8 @@ Rectangle PlotPanel::RectFor(std::size_t index, const Viewport& viewport,
   }
   const Vector2 anchor = plot.dock->DockAnchor(viewport, fonts);
   float top = anchor.y;
-  if (axes_ != nullptr) {
-    const Rectangle lines = axes_->DockedBounds(plot.dock, viewport, fonts);
+  if (numberlines_ != nullptr) {
+    const Rectangle lines = numberlines_->DockedBounds(plot.dock, viewport, fonts);
     if (lines.height > 0.0f) top = lines.y + lines.height;
   }
   const float y = top + (kGap + static_cast<float>(slot) * (kPlotSide + kGap)) * zoom;

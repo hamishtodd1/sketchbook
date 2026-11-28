@@ -34,6 +34,11 @@ inline Q Normalised(Q q) {
 // Right-handed: about x, y goes towards z; about y, z goes towards x.
 inline Q AboutX(float angle) { return {std::sin(angle * 0.5f), 0.0f, 0.0f, std::cos(angle * 0.5f)}; }
 inline Q AboutY(float angle) { return {0.0f, std::sin(angle * 0.5f), 0.0f, std::cos(angle * 0.5f)}; }
+// About `axis`, which is of length one.
+inline Q About(const float axis[3], float angle) {
+  const float s = std::sin(angle * 0.5f);
+  return {axis[0] * s, axis[1] * s, axis[2] * s, std::cos(angle * 0.5f)};
+}
 
 // The rows of its matrix: where the frame's x, y and z come from, in the
 // function's axes. Row r dotted with a vector of the function's is that

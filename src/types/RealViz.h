@@ -36,7 +36,7 @@
 
 namespace sb {
 
-struct AxisRef {
+struct NumberlineRef {
   CodeBlock*  block = nullptr;
   std::string name;
 };
@@ -49,11 +49,11 @@ struct NumberLine {
   // as wide as its box, and coming loose should not change that. Zero for the
   // width a loose row starts at.
   float looseWidth = 0.0f;
-  std::vector<AxisRef> refs;
+  std::vector<NumberlineRef> refs;
   // Functions living on the same scale, drawn as an opacity field behind the
   // markers rather than as points on the line -- a function has no one place to
   // be, but it has a value everywhere, and this axis already says what x is.
-  std::vector<AxisRef> fields;
+  std::vector<NumberlineRef> fields;
   // Boxes whose function is being drawn by being fed: the spread of its inputs,
   // or the spread of its answers, or both when a function goes from reals to
   // reals of some other kind. The box rather than the function, because which
@@ -77,7 +77,7 @@ struct NumberLine {
   mutable int          id = 0;
 };
 
-class AxisPanel : public Resizable {
+class NumberlinePanel : public Resizable {
  public:
   using Blocks = std::vector<std::unique_ptr<CodeBlock>>;
 
@@ -133,7 +133,7 @@ class AxisPanel : public Resizable {
   // The value a point on screen is on, if it is on one. Used by the gesture
   // that takes hold of two values at once, which has to know what a finger has
   // landed on before it can freeze it.
-  bool ValueAt(Vector2 point, const Viewport& viewport, FontStore& fonts, AxisRef* out) const;
+  bool ValueAt(Vector2 point, const Viewport& viewport, FontStore& fonts, NumberlineRef* out) const;
 
   // Gives up whatever drag is running and puts back the value it had changed.
   // A handle taken hold of by one finger has not been *chosen* yet, so when a
@@ -167,15 +167,15 @@ class AxisPanel : public Resizable {
   // The viz under a point, if there is one, and the window it is in: a marker
   // where the point is on one, and otherwise the field painted across the row.
   // Not the rim -- the rim is the window.
-  bool VizUnder(Vector2 point, const Viewport& viewport, FontStore& fonts, AxisRef* out,
+  bool VizUnder(Vector2 point, const Viewport& viewport, FontStore& fonts, NumberlineRef* out,
                 bool* field, Rectangle* window) const;
 
   // What a ref currently stands for, or null. Public because the nearest-marker
   // search is a free function shared by two callers.
-  const mathprogram::Variable* Value(const AxisRef& ref) const { return Resolve(ref); }
+  const mathprogram::Variable* Value(const NumberlineRef& ref) const { return Resolve(ref); }
 
   // Whether a value still has anything to say -- see the private half below.
-  static bool Shown(const AxisRef& ref);
+  static bool Shown(const NumberlineRef& ref);
 
   bool Empty() const { return lines_.empty(); }
   // True while a row is being dragged. A drag in flight has to be offered the
@@ -242,7 +242,7 @@ class AxisPanel : public Resizable {
   // one-row texture the samples are handed over in, made when the first field
   // asks for them.
   void EnsureField() const;
-  void DrawField(Rectangle area, const NumberLine& line, const AxisRef& ref) const;
+  void DrawField(Rectangle area, const NumberLine& line, const NumberlineRef& ref) const;
 
   mutable bool    haveField_ = false;
   mutable Texture fieldSamples_{};
@@ -263,7 +263,7 @@ class AxisPanel : public Resizable {
                      FontStore& fonts) const;
   // The marker nearest a point, by the viz's own `grab` where the point is the
   // pointer it was asked about, and by where the viz says each one is otherwise.
-  const AxisRef* NearestAt(std::size_t index, Vector2 point, bool freeOnly,
+  const NumberlineRef* NearestAt(std::size_t index, Vector2 point, bool freeOnly,
                            const Viewport& viewport, FontStore& fonts) const;
   // Whether a value still has anything to say. A box being read a line at a
   // time only talks about the variables written on that line, and the windows
@@ -274,22 +274,22 @@ class AxisPanel : public Resizable {
   // marker within grabbing distance, which beats the rim and the scroll alike.
   // One function, used both to decide what a press grabs and to decide what
   // lights up under the pointer, so the promise and the press cannot drift.
-  const AxisRef* GrabbableAt(std::size_t index, Vector2 pointer, const Viewport& viewport,
+  const NumberlineRef* GrabbableAt(std::size_t index, Vector2 pointer, const Viewport& viewport,
                              FontStore& fonts) const;
   // The marker nearest the pointer on this row, whether or not it is one you
   // could take hold of. Pointing at a derived value still says which thing it
   // is -- it just cannot be moved.
-  const AxisRef* MarkerNear(std::size_t index, Vector2 pointer, const Viewport& viewport,
+  const NumberlineRef* MarkerNear(std::size_t index, Vector2 pointer, const Viewport& viewport,
                             FontStore& fonts) const;
   // **The play button** under a free marker. It shows while the pointer is on
   // that marker -- and so on the button itself, which is straight below it --
   // and, for a knob already playing, anywhere on its row, standing under the
   // middle of the swing: a marker that is moving is not one you can be expected
   // to chase. False if it is not showing.
-  bool PlayButton(std::size_t index, const AxisRef& ref, Vector2 pointer, const Viewport& viewport,
+  bool PlayButton(std::size_t index, const NumberlineRef& ref, Vector2 pointer, const Viewport& viewport,
                   FontStore& fonts, Vector2* centre, float* radius) const;
   // The ref whose play button the pointer is on, if any.
-  const AxisRef* PlayButtonAt(std::size_t index, Vector2 pointer, const Viewport& viewport,
+  const NumberlineRef* PlayButtonAt(std::size_t index, Vector2 pointer, const Viewport& viewport,
                               FontStore& fonts) const;
   // Which row is offering to take a value, or kNoRow. The rim carries the row
   // and a marker is a value that already exists, so only the bare axis offers.
@@ -305,7 +305,7 @@ class AxisPanel : public Resizable {
   // holding the new marker, so making one and moving one are the same gesture.
   std::string MakeVariable(std::size_t index, Vector2 pointer, const Viewport& viewport,
                            FontStore& fonts);
-  const mathprogram::Variable* Resolve(const AxisRef& ref) const;
+  const mathprogram::Variable* Resolve(const NumberlineRef& ref) const;
   // Where one sample of a fed function sits on a row, and whether it is there
   // at all: where the row's viz says it is, since a sample is drawn exactly as
   // a value is.
@@ -313,7 +313,7 @@ class AxisPanel : public Resizable {
                 const Viewport& viewport, FontStore& fonts, Vector2* out) const;
   // Where a variable's marker is drawn on its row: the dot that *is* the
   // variable, which is where a wire from its name should land.
-  Vector2 MarkerAt(std::size_t index, const AxisRef& ref, const Viewport& viewport,
+  Vector2 MarkerAt(std::size_t index, const NumberlineRef& ref, const Viewport& viewport,
                    FontStore& fonts) const;
   // Points the line at everything now on it. Used when two lines merge, since
   // the host's old window need not contain the arriving value at all.
@@ -329,15 +329,15 @@ class AxisPanel : public Resizable {
   // away by the next Sync. The line is remembered by something already on it,
   // so merging or throwing away another line cannot make it point elsewhere.
   struct Pending {
-    AxisRef made;
-    AxisRef anchor;
+    NumberlineRef made;
+    NumberlineRef anchor;
     bool    live = false;
   };
   Pending pending_;
 
   Drag        drag_ = Drag::None;
   std::size_t dragLine_ = 0;
-  AxisRef     dragRef_;     // the handle being moved, for Drag::Handle
+  NumberlineRef     dragRef_;     // the handle being moved, for Drag::Handle
   Vector2     dragGrab_{};  // pointer offset within the row, for Drag::Move
   float       dragValueBefore_ = 0.0f;   // what a handle was on when it was taken
   // Where a row being carried is drawn. It keeps its slot in the stack until

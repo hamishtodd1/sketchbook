@@ -100,7 +100,7 @@ class ColorPanel : public Flanking, public Resizable {
                          FontStore& fonts) const;
 
   // Where a named value's marker is, so that pointing at its name in the code
-  // lights it up from the other end, as AxisPanel::MarkerFor does.
+  // lights it up from the other end, as NumberlinePanel::MarkerFor does.
   bool MarkerFor(const CodeBlock* block, const std::string& name, const Viewport& viewport,
                  FontStore& fonts, Vector2* out) const;
 

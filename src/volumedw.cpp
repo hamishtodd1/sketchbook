@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 #include "dock.h"
 #include "grid.h"
@@ -149,8 +150,12 @@ const mathprogram::Variable* VolumePanel::PointOf(const VolumeView& view) const 
 }
 
 Vector3 VolumePanel::CentreOf(const VolumeView& view) const {
-  if (const mathprogram::Variable* point = PointOf(view); point != nullptr) {
-    return {point->components[0], point->components[1], point->components[2]};
+  // The literal's numbers, which are what the shader has: the variable's own
+  // are read back from it a frame late, and would drag a pan back.
+  if (const mathprogram::Variable* point = PointOf(view);
+      point != nullptr && !point->literals.empty() && point->literals.front().components.size() == 3) {
+    const std::vector<float>& c = point->literals.front().components;
+    return {c[0], c[1], c[2]};
   }
   return {view.centre.x, view.centre.y, 0.0f};
 }
@@ -171,9 +176,14 @@ void VolumePanel::Pan(std::size_t index, Vector2 delta, const Viewport& viewport
   VolumeView&                  view = views_[index];
   const mathprogram::Variable* point = PointOf(view);
   if (point == nullptr) return;
+  // From where the pan began, by all the pointer has moved since: nothing read
+  // back late can undo a step of it.
+  panMoved_.x += delta.x;
+  panMoved_.y += delta.y;
+  delta = panMoved_;
   const Rectangle rect = RectFor(index, viewport, fonts);
   const float     half = std::max(view.span, 1e-4f) * 0.5f;
-  const Vector3   centre = CentreOf(view);
+  const Vector3   centre = panFrom_;
   const Eye       eye = EyeFor(view, centre, half);
   const float     perPixel = 2.0f * view.distance * half * kWide / std::max(rect.width, 1.0f);
   const float     across = -delta.x * perPixel, upward = delta.y * perPixel;
@@ -186,6 +196,8 @@ void VolumePanel::DevPan(Vector2 delta, const Viewport& viewport, FontStore& fon
   if (views_.empty()) return;
   panning_ = true;
   panView_ = 0;
+  panFrom_ = CentreOf(views_[0]);
+  panMoved_ = {};
   Pan(0, delta, viewport, fonts);
 }
 
@@ -354,12 +366,38 @@ bool VolumePanel::HandleInput(const Viewport& viewport, FontStore& fonts) {
       return true;
     }
     const Vector2 delta = GetMouseDelta();
-    VolumeView&   view = views_[orbitView_];
-    // Dragging across turns it round its own up, the way a hand on a globe
-    // does; dragging down tips its top towards you. All the way round, unlike a
-    // surface: there is no underneath to a volume, only another side of it.
-    view.turn = turn::Normalised(turn::Multiply(
-        turn::AboutX(delta.y * 0.008f), turn::Multiply(view.turn, turn::AboutY(delta.x * 0.008f))));
+    const float   moved = std::hypot(delta.x, delta.y);
+    if (moved <= 0.0f) return true;
+    VolumeView& view = views_[orbitView_];
+    // **The side facing you follows the pointer**: each frame it is turned
+    // about the line through the cube's middle that lies across the way it is
+    // being looked at and at right angles to the pointer's move, by as much as
+    // the pointer moved. Looked at from straight in front, that line is in the
+    // page; in VR it is across the line from the cube to the eyes. All the way
+    // round, unlike a surface: there is no underneath to a volume.
+    const Rectangle rect = RectFor(orbitView_, viewport, fonts);
+    float           look[3] = {0.0f, 0.0f, 1.0f};   // to the eye, in the window's frame
+    if (viewer_.seen && viewer_.windowWidth > 0 && viewer_.windowHeight > 0) {
+      const float w = static_cast<float>(viewer_.windowWidth), h = static_cast<float>(viewer_.windowHeight);
+      const float at[3] = {((rect.x + rect.width * 0.5f) / w - 0.5f) * viewer_.size[0],
+                           (0.5f - (rect.y + rect.height * 0.5f) / h) * viewer_.size[1],
+                           rect.width / w * viewer_.size[0] * 0.5f + 0.02f};
+      float       to[3] = {viewer_.head[0] - at[0], viewer_.head[1] - at[1], viewer_.head[2] - at[2]};
+      const float n = std::sqrt(to[0] * to[0] + to[1] * to[1] + to[2] * to[2]);
+      if (n > 1e-4f) {
+        for (int k = 0; k < 3; ++k) look[k] = to[k] / n;
+      }
+    }
+    // The move, in the window's frame (y up), laid in the plane across the look.
+    float       drag[3] = {delta.x, -delta.y, 0.0f};
+    const float along = drag[0] * look[0] + drag[1] * look[1] + drag[2] * look[2];
+    for (int k = 0; k < 3; ++k) drag[k] -= look[k] * along;
+    float axis[3] = {look[1] * drag[2] - look[2] * drag[1], look[2] * drag[0] - look[0] * drag[2],
+                     look[0] * drag[1] - look[1] * drag[0]};
+    const float length = std::sqrt(axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]);
+    if (length < 1e-6f) return true;
+    for (float& a : axis) a /= length;
+    view.turn = turn::Normalised(turn::Multiply(turn::About(axis, moved * 0.008f), view.turn));
     return true;
   }
 
@@ -423,6 +461,8 @@ bool VolumePanel::HandleInput(const Viewport& viewport, FontStore& fonts) {
       if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && PointOf(views_[i]) != nullptr) {
         panning_ = true;
         panView_ = i;
+        panFrom_ = CentreOf(views_[i]);
+        panMoved_ = {};
         return true;
       }
     }

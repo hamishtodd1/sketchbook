@@ -319,7 +319,7 @@ class App {
   }
   // Every kind of display window, in the order they are drawn.
   std::vector<Resizable*> Resizables() {
-    return {&axes_, &plots_, &shaders_, &colours_, &surfaces_, &volumes_, &spaces_};
+    return {&numberlines_, &plots_, &shaders_, &colours_, &surfaces_, &volumes_, &spaces_};
   }
 
   // Files dropped on the window: a picture or a video becomes a window where
@@ -527,6 +527,9 @@ class App {
   bool                                    vrPinchWasted_ = false;   // begun off the screen
   bool                                    vrPinched_ = false;       // the pinch, wherever it points
   bool                                    vrSideWasted_ = false;    // a side button begun off the screen
+  bool                                    devMouse_ = false;        // dev: `mouse:` keys hold the mouse
+  bool                                    devMouseDown_ = false;
+  Vector2                                 devMouseAt_{};
   bool                                    vrZooming_ = false;       // both side buttons: a zoom
   float                                   vrZoomLast_ = 1.0f;       // ...the hands' distance last frame
   xr::Pointer                             vrPointer_;               // this frame's, for its cursors
@@ -537,7 +540,7 @@ class App {
   std::vector<MathBlock>                  mathBlocks_;
   // The number lines and plots belong to the canvas, not to any one box, so a
   // set of axes can carry variables from two different boxes at once.
-  AxisPanel                               axes_;
+  NumberlinePanel                               numberlines_;
   PlotPanel                               plots_;
   ShaderPanel                             shaders_;
   ColorPanel                              colours_;
@@ -618,7 +621,7 @@ class App {
   int     windowedHeight_ = 0;
 
   // A viz being pulled out of its window, until it leaves it.
-  enum class PullFrom { None, Axis, Space, Plot };
+  enum class PullFrom { None, Numberline, Space, Plot };
   struct Pull {
     PullFrom    from = PullFrom::None;
     CodeBlock*  block = nullptr;

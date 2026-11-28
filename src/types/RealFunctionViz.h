@@ -75,9 +75,9 @@ class PlotPanel : public Resizable {
 
   // Plots stack under the number lines, so the panel has to know where those
   // end. Set once; the two panels are siblings, not owners.
-  void SetAxes(const AxisPanel* axes) { axes_ = axes; }
+  void SetAxes(const NumberlinePanel* axes) { numberlines_ = axes; }
 
-  // As AxisPanel::Sync. True if plots came or went.
+  // As NumberlinePanel::Sync. True if plots came or went.
   bool Sync(const Blocks& blocks);
 
   // A curve is drawn by the box's own shader now, so this panel owns a texture.
@@ -91,26 +91,26 @@ class PlotPanel : public Resizable {
   Rectangle DockedBounds(const CodeBlock* block, const Viewport& viewport,
                          FontStore& fonts) const;
 
-  // As AxisPanel::ValueAt. A plot stands for every curve on it, so what a finger
+  // As NumberlinePanel::ValueAt. A plot stands for every curve on it, so what a finger
   // has landed on is the first of them -- there is nothing finer to point at.
   bool ValueAt(Vector2 point, const Viewport& viewport, FontStore& fonts,
                CurveRef* out) const;
 
-  // As AxisPanel::MarkerFor: where a named curve is, so that taking hold of its
+  // As NumberlinePanel::MarkerFor: where a named curve is, so that taking hold of its
   // name in the text can light up the same things.
   bool MarkerFor(const CodeBlock* block, const std::string& name, const Viewport& viewport,
                  FontStore& fonts, Vector2* out) const;
 
-  // As AxisPanel::ActiveVariables.
+  // As NumberlinePanel::ActiveVariables.
   // What the rest of the canvas has lit this frame -- a name pointed at in the
   // code, a value held in another window -- so the same value blinks here too.
   void SetLit(std::vector<ActiveValue> lit) { lit_ = std::move(lit); }
   void ActiveVariables(const Viewport& viewport, FontStore& fonts,
                        std::vector<ActiveValue>* out) const;
 
-  // As AxisPanel::Dragging: a drag in flight gets the pointer first.
+  // As NumberlinePanel::Dragging: a drag in flight gets the pointer first.
   bool Dragging() const { return drag_ != Drag::None; }
-  // As AxisPanel::Carrying.
+  // As NumberlinePanel::Carrying.
   bool Carrying() const { return drag_ == Drag::Move && dragMoved_; }
 
   // --- selection ----------------------------------------------------------
@@ -160,7 +160,7 @@ class PlotPanel : public Resizable {
   mutable Texture2D curveSurface_{};
 
   Rectangle RectFor(std::size_t index, const Viewport& viewport, FontStore& fonts) const;
-  // As AxisPanel::Shown: a box being read a line at a time only talks about the
+  // As NumberlinePanel::Shown: a box being read a line at a time only talks about the
   // variables on that line, and the windows for the rest of it stand down.
   static bool Shown(const CurveRef& ref);
   static bool Shown(const Plot& plot);
@@ -173,7 +173,7 @@ class PlotPanel : public Resizable {
   Remembered<Plot>  gone_;   // taken away for now (remembered.h)
   mutable Pick        pick_ = Pick::Idle;
   mutable CurveRef    pickRef_;
-  const AxisPanel*  axes_ = nullptr;
+  const NumberlinePanel*  numberlines_ = nullptr;
 
   Drag        drag_ = Drag::None;
   std::size_t dragPlot_ = 0;
