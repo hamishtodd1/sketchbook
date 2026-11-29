@@ -9,28 +9,12 @@ block -115.315 -230.63 20 0 0 0 0 0 0 33
 > // A real is a ring on the line, where the number is. The ring is chrome
 > // rather than part of the scale, so it is measured in pixels of chrome --
 > // sbPixel -- and stays one size however the line is zoomed.
-> void mesh() {
->   for (int i = 0; i < 24; ++i) {
->     float s = 6.28318 * float(i) / 24.0;
->     float e = 6.28318 * float(i + 1) / 24.0;
->     emit(vec3(0.0), vec3(0.0, 0.0, 1.0));
->     emit(vec3(7.0 * cos(s), 7.0 * sin(s), 0.0), vec3(0.0, 0.0, 1.0));
->     emit(vec3(7.0 * cos(e), 7.0 * sin(e), 0.0), vec3(0.0, 0.0, 1.0));
->   }
-> }
+> void shape() { emitDisc(7.0, vec2(0.0)); }
 > void vert(float v, inout vec3 p, inout vec3 n) {
 >   p = vec3(v, 0.0, 0.0) + p * sbPixel;
 > }
 > // The hole in it, in the colour of the row.
-> void mesh2() {
->   for (int i = 0; i < 24; ++i) {
->     float s = 6.28318 * float(i) / 24.0;
->     float e = 6.28318 * float(i + 1) / 24.0;
->     emit(vec3(0.0), vec3(0.0, 0.0, 1.0));
->     emit(vec3(3.0 * cos(s), 3.0 * sin(s), 0.0), vec3(0.0, 0.0, 1.0));
->     emit(vec3(3.0 * cos(e), 3.0 * sin(e), 0.0), vec3(0.0, 0.0, 1.0));
->   }
-> }
+> void shape2() { emitDisc(3.0, vec2(0.0)); }
 > void vert2(float v, inout vec3 p, inout vec3 n) {
 >   p = vec3(v, 0.0, 0.0) + p * sbPixel;
 > }
@@ -76,7 +60,7 @@ block 1076.28 -230.63 20 0 0 0 0 0 0 34
 > // A function nobody wrote: a shape of the input, for each part of the answer.
 > float example(float x) {
 >   float d = x;
->   return shape(d, rand(), rand());
+>   return familiar(d, rand(), rand());
 > }
 end
 block 1383.78 768.768 20 0 0 0 0 0 0 35
@@ -101,7 +85,7 @@ block 1191.59 1153.15 20 0 0 0 0 0 0 36
 > // A function nobody wrote: a shape of how far out the point is, for each part of the answer.
 > vec3 example(vec2 p) {
 >   float d = length(p);
->   return vec3(shape(d, rand(), rand()), shape(d, rand(), rand()), shape(d, rand(), rand()));
+>   return vec3(familiar(d, rand(), rand()), familiar(d, rand(), rand()), familiar(d, rand(), rand()));
 > }
 end
 block 1191.59 1729.73 20 0 0 0 0 0 0 37
@@ -114,7 +98,7 @@ block 1191.59 1729.73 20 0 0 0 0 0 0 37
 > // A function nobody wrote: a shape of how far out the point is, for each part of the answer.
 > Complex example(vec2 p) {
 >   float d = length(p);
->   return Complex(shape(d, rand(), rand()), shape(d, rand(), rand()));
+>   return Complex(familiar(d, rand(), rand()), familiar(d, rand(), rand()));
 > }
 end
 block 1268.47 2306.3 20 0 0 0 0 0 0 38
@@ -125,7 +109,7 @@ block 1268.47 2306.3 20 0 0 0 0 0 0 38
 > // A function nobody wrote: a shape of how far out z is, for each part of the answer.
 > Complex example(Complex z) {
 >   float d = cabs(z);
->   return Complex(shape(d, rand(), rand()), shape(d, rand(), rand()));
+>   return Complex(familiar(d, rand(), rand()), familiar(d, rand(), rand()));
 > }
 end
 block 1383.78 2767.56 20 0 0 0 0 0 0 39
@@ -136,7 +120,7 @@ block 1383.78 2767.56 20 0 0 0 0 0 0 39
 > // A function nobody wrote: a shape of how far out z is, for each part of the answer.
 > vec3 example(Complex z) {
 >   float d = cabs(z);
->   return vec3(shape(d, rand(), rand()), shape(d, rand(), rand()), shape(d, rand(), rand()));
+>   return vec3(familiar(d, rand(), rand()), familiar(d, rand(), rand()), familiar(d, rand(), rand()));
 > }
 end
 block 1383.78 3267.26 20 0 0 0 0 0 0 40
@@ -147,7 +131,7 @@ block 1383.78 3267.26 20 0 0 0 0 0 0 40
 > // A function nobody wrote: a shape of how far out z is, for each part of the answer.
 > float example(Complex z) {
 >   float d = cabs(z);
->   return shape(d, rand(), rand());
+>   return familiar(d, rand(), rand());
 > }
 end
 block 2229.43 -768.768 20 0 0 0 0 0 0 41
@@ -187,7 +171,7 @@ block 2229.43 -768.768 20 0 0 0 0 0 0 41
 > // A function nobody wrote: a shape of how far out the point is, for each part of the answer.
 > float example(vec2 p) {
 >   float d = length(p);
->   return shape(d, rand(), rand());
+>   return familiar(d, rand(), rand());
 > }
 val shade:nearest -0.6916
 val frag:nearest -0.6916
@@ -218,7 +202,7 @@ block 2421.62 538.138 20 0 0 0 0 0 0 42
 > // A function nobody wrote: a shape of how far out the point is, for each part of the answer.
 > float example(vec3 p) {
 >   float d = length(p);
->   return shape(d, rand(), rand());
+>   return familiar(d, rand(), rand());
 > }
 end
 block 2383.18 1614.41 20 0 0 0 0 0 0 43
@@ -244,7 +228,7 @@ block 2383.18 1614.41 20 0 0 0 0 0 0 43
 > // A function nobody wrote: a shape of how far out the point is, for each part of the answer.
 > Complex example(vec3 p) {
 >   float d = length(p);
->   return Complex(shape(d, rand(), rand()), shape(d, rand(), rand()));
+>   return Complex(familiar(d, rand(), rand()), familiar(d, rand(), rand()));
 > }
 end
 block 3421.02 -1537.54 20 0 0 0 0 0 0 44
@@ -258,28 +242,11 @@ block 3421.02 -1537.54 20 0 0 0 0 0 0 44
 > // The colour it is, a disc; and outside a gap, a ring the colour of its
 > // variable -- told apart by the texture coordinate, so the two are one piece
 > // and a nearer marker is drawn whole over a farther one.
-> void mesh() {
->   for (int i = 0; i < 24; ++i) {
->     float s = 6.28318 * float(i) / 24.0;
->     float e = 6.28318 * float(i + 1) / 24.0;
->     vec3 a = vec3(cos(s), sin(s), 0.0);
->     vec3 b = vec3(cos(e), sin(e), 0.0);
->     vec3 n = vec3(0.0, 0.0, 1.0);
->     emit(vec3(0.0), n, vec2(0.0));
->     emit(a * 7.0, n, vec2(0.0));
->     emit(b * 7.0, n, vec2(0.0));
->     emit(a * 9.0, n, vec2(1.0));
->     emit(b * 9.0, n, vec2(1.0));
->     emit(b * 11.5, n, vec2(1.0));
->     emit(a * 9.0, n, vec2(1.0));
->     emit(b * 11.5, n, vec2(1.0));
->     emit(a * 11.5, n, vec2(1.0));
->   }
+> void shape() {
+>   emitDisc(7.0, vec2(0.0));
+>   emitRing(9.0, 11.5, vec2(1.0));
 > }
-> // Facing the viewer however the window is turned, one size on screen.
-> void vert(Color v, inout vec3 p, inout vec3 n) {
->   p = where(v) + (p.x * sbAcross() + p.y * sbUpward()) * sbPixel;
-> }
+> void vert(Color v, inout vec3 p, inout vec3 n) { p = facingViewer(where(v), p); }
 > vec4 frag(Color v, vec3 p, vec3 n, vec2 uv) {
 >   if (uv.x > 0.5) return sbTint;
 >   return vec4(clamp(v, 0.0, 1.0), 1.0);
@@ -310,28 +277,11 @@ block 3613.21 153.754 20 0 0 0 0 0 0 45
 > // The colour it is, a disc; and outside a gap, a ring the colour of its
 > // variable -- told apart by the texture coordinate, so the two are one piece
 > // and a nearer marker is drawn whole over a farther one.
-> void mesh() {
->   for (int i = 0; i < 24; ++i) {
->     float s = 6.28318 * float(i) / 24.0;
->     float e = 6.28318 * float(i + 1) / 24.0;
->     vec3 a = vec3(cos(s), sin(s), 0.0);
->     vec3 b = vec3(cos(e), sin(e), 0.0);
->     vec3 n = vec3(0.0, 0.0, 1.0);
->     emit(vec3(0.0), n, vec2(0.0));
->     emit(a * 7.0, n, vec2(0.0));
->     emit(b * 7.0, n, vec2(0.0));
->     emit(a * 9.0, n, vec2(1.0));
->     emit(b * 9.0, n, vec2(1.0));
->     emit(b * 11.5, n, vec2(1.0));
->     emit(a * 9.0, n, vec2(1.0));
->     emit(b * 11.5, n, vec2(1.0));
->     emit(a * 11.5, n, vec2(1.0));
->   }
+> void shape() {
+>   emitDisc(7.0, vec2(0.0));
+>   emitRing(9.0, 11.5, vec2(1.0));
 > }
-> // Facing the viewer however the window is turned, one size on screen.
-> void vert(Color v, inout vec3 p, inout vec3 n) {
->   p = where(v) + (p.x * sbAcross() + p.y * sbUpward()) * sbPixel;
-> }
+> void vert(Color v, inout vec3 p, inout vec3 n) { p = facingViewer(where(v), p); }
 > vec4 frag(Color v, vec3 p, vec3 n, vec2 uv) {
 >   if (uv.x > 0.5) return sbTint;
 >   return vec4(clamp(v, 0.0, 1.0), 1.0);
@@ -360,28 +310,11 @@ block 3574.77 1614.41 20 0 0 0 0 0 0 46
 > // The colour it is, a disc; and outside a gap, a ring the colour of its
 > // variable -- told apart by the texture coordinate, so the two are one piece
 > // and a nearer marker is drawn whole over a farther one.
-> void mesh() {
->   for (int i = 0; i < 24; ++i) {
->     float s = 6.28318 * float(i) / 24.0;
->     float e = 6.28318 * float(i + 1) / 24.0;
->     vec3 a = vec3(cos(s), sin(s), 0.0);
->     vec3 b = vec3(cos(e), sin(e), 0.0);
->     vec3 n = vec3(0.0, 0.0, 1.0);
->     emit(vec3(0.0), n, vec2(0.0));
->     emit(a * 7.0, n, vec2(0.0));
->     emit(b * 7.0, n, vec2(0.0));
->     emit(a * 9.0, n, vec2(1.0));
->     emit(b * 9.0, n, vec2(1.0));
->     emit(b * 11.5, n, vec2(1.0));
->     emit(a * 9.0, n, vec2(1.0));
->     emit(b * 11.5, n, vec2(1.0));
->     emit(a * 11.5, n, vec2(1.0));
->   }
+> void shape() {
+>   emitDisc(7.0, vec2(0.0));
+>   emitRing(9.0, 11.5, vec2(1.0));
 > }
-> // Facing the viewer however the window is turned, one size on screen.
-> void vert(Color v, inout vec3 p, inout vec3 n) {
->   p = where(v) + (p.x * sbAcross() + p.y * sbUpward()) * sbPixel;
-> }
+> void vert(Color v, inout vec3 p, inout vec3 n) { p = facingViewer(where(v), p); }
 > vec4 frag(Color v, vec3 p, vec3 n, vec2 uv) {
 >   if (uv.x > 0.5) return sbTint;
 >   return vec4(clamp(v, 0.0, 1.0), 1.0);
@@ -405,12 +338,48 @@ block -1306.91 -230.63 20 0 0 0 0 0 0 47
 > // function here.
 > // One of four shapes a person would know -- a wave, a parabola, a bump, a
 > // line -- and how steep, from two random numbers.
-> float shape(float d, float pick, float steep) {
+> float familiar(float d, float pick, float steep) {
 >   float k = 0.6 + 0.1 * floor(steep * 12.0);
 >   if (pick < 0.25) return sin(k * d);
 >   if (pick < 0.5) return k * d * d - 1.0;
 >   if (pick < 0.75) return exp(-k * d * d);
 >   return k * d;
+> }
+end
+block -1306.91 576.577 20 0 0 0 0 0 0 49
+> // What the vizes' chrome is made of -- the marks measured in pixels rather
+> // than in the window's units -- shared by every viz here that draws one.
+> // A disc of radius r round the origin, facing +z: a fan of 24.
+> void emitDisc(float r, vec2 uv) {
+>   vec3 n = vec3(0.0, 0.0, 1.0);
+>   for (int i = 0; i < 24; ++i) {
+>     float s = 6.28318 * float(i) / 24.0;
+>     float e = 6.28318 * float(i + 1) / 24.0;
+>     emit(vec3(0.0), n, uv);
+>     emit(vec3(r * cos(s), r * sin(s), 0.0), n, uv);
+>     emit(vec3(r * cos(e), r * sin(e), 0.0), n, uv);
+>   }
+> }
+> // A ring from radius r0 out to r1, likewise.
+> void emitRing(float r0, float r1, vec2 uv) {
+>   vec3 n = vec3(0.0, 0.0, 1.0);
+>   for (int i = 0; i < 24; ++i) {
+>     float s = 6.28318 * float(i) / 24.0;
+>     float e = 6.28318 * float(i + 1) / 24.0;
+>     vec3 a = vec3(cos(s), sin(s), 0.0);
+>     vec3 b = vec3(cos(e), sin(e), 0.0);
+>     emit(a * r0, n, uv);
+>     emit(b * r0, n, uv);
+>     emit(b * r1, n, uv);
+>     emit(a * r0, n, uv);
+>     emit(b * r1, n, uv);
+>     emit(a * r1, n, uv);
+>   }
+> }
+> // A point p of a mark laid down in pixels, put at `at` facing the viewer
+> // however the window is turned: one size on screen.
+> vec3 facingViewer(vec3 at, vec3 p) {
+>   return at + (p.x * sbAcross() + p.y * sbUpward()) * sbPixel;
 > }
 end
 block -115.315 1691.29 20 0 0 0 0 0 0 48
@@ -420,7 +389,7 @@ block -115.315 1691.29 20 0 0 0 0 0 0 48
 > // you mean -- the middle one is the point's. Chrome, measured in pixels of
 > // chrome -- sbPixel -- so it stays one size however the plane is zoomed.
 > const float kLoupe = 22.5;
-> void mesh() {
+> void shape() {
 >   float h = kLoupe * 0.5;
 >   emit(vec3(-h, -h, 0.0), vec3(0.0, 0.0, 1.0), vec2(0.0, 0.0));
 >   emit(vec3(h, -h, 0.0), vec3(0.0, 0.0, 1.0), vec2(1.0, 0.0));

@@ -175,6 +175,9 @@ class VolumePanel : public Flanking, public Resizable {
   // The function's argument, if it is a point of space; and the cube's middle.
   const mathprogram::Variable* PointOf(const VolumeView& view) const;
   Vector3 CentreOf(const VolumeView& view) const;
+  // Whether its argument, turn or zoom is not as it opened, so Reset view has
+  // something to put back.
+  bool ViewMoved(const VolumeView& view) const;
   // Where the marker is pointed at, and the button that puts it all back.
   bool SphereHovered(std::size_t index, Rectangle rect, float zoom) const;
   void Recentre(std::size_t index);
@@ -199,10 +202,6 @@ class VolumePanel : public Flanking, public Resizable {
   Vector2     panMoved_{};   // and how far the pointer has gone since
   bool        standing_ = false;
   Viewer      viewer_;
-  // The recentre button shows near the cube's edges, and lingers long enough
-  // to be reached.
-  std::size_t recentreView_ = 0;
-  double      recentreUntil_ = -1.0;
   std::vector<ActiveValue> lit_;
 };
 

@@ -11,6 +11,7 @@
 #include "carry.h"
 #include "hover.h"
 #include "theme.h"
+#include "resetview.h"
 #include "windowname.h"
 
 namespace sb {
@@ -572,6 +573,24 @@ void SpacePanel::Forget(const CodeBlock* block) {
   orbiting_ = false;
 }
 
+// Whether a window's camera is not as it opened -- turned, pulled back or
+// panned -- so Reset view has something to put back.
+static bool ViewMoved(const SpaceWindow& window) {
+  const SpaceWindow fresh{};
+  return window.yaw != fresh.yaw || window.pitch != fresh.pitch || window.dist != fresh.dist ||
+         window.panX != fresh.panX || window.panY != fresh.panY || window.across != fresh.across;
+}
+
+static void ResetView(SpaceWindow& window) {
+  const SpaceWindow fresh{};
+  window.yaw = fresh.yaw;
+  window.pitch = fresh.pitch;
+  window.dist = fresh.dist;
+  window.panX = fresh.panX;
+  window.panY = fresh.panY;
+  window.across = fresh.across;
+}
+
 bool SpacePanel::HandleInput(const Viewport& viewport, FontStore& fonts) {
   // Two fingers turn the camera, which is the tablet's version of the right
   // button -- and the reason it can be: over one of these, two fingers have
@@ -674,12 +693,14 @@ bool SpacePanel::HandleInput(const Viewport& viewport, FontStore& fonts) {
     }
     return true;
   }
-
   for (std::size_t i = 0; i < windows_.size(); ++i) {
     const Rectangle rect = RectFor(i, viewport, fonts);
+    if (resetview::Pressed(fonts, rect, windows_[i].dw.c_str(), mouse, ViewMoved(windows_[i]))) {
+      ResetView(windows_[i]);
+      return true;
+    }
     const bool      over = CheckCollisionPointRec(mouse, rect);
     if (!over && !PointOnRim(rect, mouse)) continue;
-
     // The wheel is this window's own, like every other window's.
     if (over) {
       const float wheel = GetMouseWheelMoveV().y;
@@ -1173,7 +1194,12 @@ void SpacePanel::Draw(const Viewport& viewport, FontStore& fonts, VizStore& vize
     const Vector2 aim = hover::Pointer();
     const bool    hovered = carried || CheckCollisionPointRec(aim, rect) || PointOnRim(rect, aim);
     if (hovered || windows_[i].selected) DrawRim(rect, viewport.Zoom(), hovered);
-    if (hovered) windowname::Offer(rect, windows_[i].dw.c_str());   // the window outlives the frame
+    const char*   name = windows_[i].dw.c_str();   // the window outlives the frame
+    const bool    moved = ViewMoved(windows_[i]);
+    if (hovered || resetview::Over(fonts, rect, name, aim, moved)) {
+      windowname::Offer(rect, name);
+      if (!carried) resetview::Offer(fonts, rect, name, moved);
+    }
   }
 }
 

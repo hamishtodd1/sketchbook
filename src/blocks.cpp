@@ -3160,7 +3160,7 @@ void CodeBlock::CompileShader() {
 
   std::string log;
 
-  // A viz box is three programs, and running its `mesh` once is part of
+  // A viz box is three programs, and running its `shape` once is part of
   // building it. Its errors come back the way any box's do.
   // A viz of a function is compiled into the boxes that define one. Here it is
   // only checked, standing alone, so its mistakes are reported on its own lines
@@ -3173,7 +3173,7 @@ void CodeBlock::CompileShader() {
     program_.ShaderCompiled(functionVizOk_, log);
     return;
   }
-  // A viz of a value is three programs, and running its `mesh` once is part of
+  // A viz of a value is three programs, and running its `shape` once is part of
   // building them. It is a box too, with knobs and windows of its own, and
   // those come from its own shader, built after -- unless it has nothing for a
   // window, or it is a built-in, whose windows nobody sees.
@@ -3186,7 +3186,7 @@ void CodeBlock::CompileShader() {
     log.clear();
   }
 
-  // A sampler box lays a spread of points down, so like a viz's `mesh` it is
+  // A sampler box lays a spread of points down, so like a viz's `shape` it is
   // a compute program writing into a buffer through an atomic counter.
   if (!program_.samplerType().empty()) {
     if (samplerProgram_ != 0) { rlUnloadShaderProgram(samplerProgram_); samplerProgram_ = 0; }

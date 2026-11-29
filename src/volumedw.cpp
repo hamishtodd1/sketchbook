@@ -10,6 +10,7 @@
 #include "hover.h"
 #include "text.h"
 #include "theme.h"
+#include "resetview.h"
 #include "windowname.h"
 
 namespace sb {
@@ -113,24 +114,9 @@ std::vector<std::pair<Vector2, Vector2>> Edges(const VolumeView& view, Vector3 h
   return out;
 }
 
-float DistanceToSegment(Vector2 p, Vector2 a, Vector2 b) {
-  const float dx = b.x - a.x, dy = b.y - a.y;
-  const float t = std::clamp(((p.x - a.x) * dx + (p.y - a.y) * dy) / std::max(dx * dx + dy * dy, 1e-6f),
-                             0.0f, 1.0f);
-  return std::hypot(p.x - (a.x + dx * t), p.y - (a.y + dy * t));
-}
 
 // The marker's size, as a fraction of the cube's half-width.
 constexpr float kSphere = 0.08f;
-// How near a cube edge the pointer brings up the recentre button, in pixels,
-// and for how long it stays after.
-constexpr float  kEdgeReach = 7.0f;
-constexpr double kRecentreLinger = 1.5;
-
-Rectangle RecentreButton(Rectangle rect, float zoom) {
-  const float w = 70.0f * zoom, h = 20.0f * zoom, inset = 6.0f * zoom;
-  return {rect.x + rect.width - w - inset, rect.y + inset, w, h};
-}
 
 }  // namespace
 
@@ -199,6 +185,15 @@ void VolumePanel::DevPan(Vector2 delta, const Viewport& viewport, FontStore& fon
   panFrom_ = CentreOf(views_[0]);
   panMoved_ = {};
   Pan(0, delta, viewport, fonts);
+}
+
+bool VolumePanel::ViewMoved(const VolumeView& view) const {
+  const VolumeView fresh{};
+  const Vector3    middle = CentreOf(view);
+  return middle.x != 0.0f || middle.y != 0.0f || middle.z != 0.0f || view.centre.x != fresh.centre.x ||
+         view.centre.y != fresh.centre.y || view.distance != fresh.distance ||
+         view.turn.x != fresh.turn.x || view.turn.y != fresh.turn.y || view.turn.z != fresh.turn.z ||
+         view.turn.w != fresh.turn.w;
 }
 
 void VolumePanel::Recentre(std::size_t index) {
@@ -423,6 +418,10 @@ bool VolumePanel::HandleInput(const Viewport& viewport, FontStore& fonts) {
 
   for (std::size_t i = 0; i < views_.size(); ++i) {
     const Rectangle rect = RectFor(i, viewport, fonts);
+    if (resetview::Pressed(fonts, rect, "Volume", pointer, ViewMoved(views_[i]))) {
+      Recentre(i);
+      return true;
+    }
     const bool      onRim = PointOnRim(rect, pointer);
     if (!CheckCollisionPointRec(pointer, rect) && !onRim) continue;
 
@@ -439,23 +438,6 @@ bool VolumePanel::HandleInput(const Viewport& viewport, FontStore& fonts) {
       if (IsMouseButtonPressed(MOUSE_BUTTON_RIGHT)) {
         orbiting_ = true;
         orbitView_ = i;
-        return true;
-      }
-      // Near an edge of the cube, the button that puts it all back comes up,
-      // and stays while it is being reached for.
-      const double    now = GetTime();
-      const Rectangle button = RecentreButton(rect, viewport.Zoom());
-      const bool      shown = recentreView_ == i && now < recentreUntil_;
-      bool            nearEdge = shown && CheckCollisionPointRec(pointer, button);
-      for (const auto& [a, b] : Edges(views_[i], CentreOf(views_[i]), rect)) {
-        nearEdge = nearEdge || DistanceToSegment(pointer, a, b) <= kEdgeReach * std::max(viewport.Zoom(), 0.5f);
-      }
-      if (nearEdge) {
-        recentreView_ = i;
-        recentreUntil_ = now + kRecentreLinger;
-      }
-      if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && shown && CheckCollisionPointRec(pointer, button)) {
-        Recentre(i);
         return true;
       }
       if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && PointOf(views_[i]) != nullptr) {
@@ -534,25 +516,14 @@ void VolumePanel::Draw(const Viewport& viewport, FontStore& fonts) const {
       }
     }
 
-    // The button that puts the cloud, the turn and the zoom back.
-    if (recentreView_ == i && GetTime() < recentreUntil_ && !(panning_ && panView_ == i)) {
-      const Rectangle button = RecentreButton(rect, zoom);
-      const bool      over = CheckCollisionPointRec(pointer, button);
-      DrawRectangleRounded(button, 0.4f, 8, over ? kAccentHover : Fade(kAccent, 0.85f));
-      const float em = 11.0f * zoom;
-      if (em >= 5.0f) {
-        const char* label = "Recentre";
-        const float w = text::Measure(fonts, Face::MainRegular, label, em);
-        text::Draw(fonts, Face::MainRegular, label,
-                   {button.x + (button.width - w) * 0.5f, button.y + button.height * 0.5f + em * 0.34f},
-                   em, RAYWHITE);
-      }
-    }
     EndScissorMode();
     DrawRectangleLinesEx(rect, std::max(1.0f, 1.0f * zoom), Fade(kCodeFg, 0.25f));
     if (carried || PointOnRim(rect, hover::Pointer())) DrawRim(rect, zoom, carried);
-    if (carried || CheckCollisionPointRec(hover::Pointer(), rect) || PointOnRim(rect, hover::Pointer())) {
+    const bool moved = ViewMoved(view);
+    if (carried || CheckCollisionPointRec(hover::Pointer(), rect) || PointOnRim(rect, hover::Pointer()) ||
+        resetview::Over(fonts, rect, "Volume", hover::Pointer(), moved)) {
       windowname::Offer(rect, "Volume");
+      if (!carried && !(panning_ && panView_ == i)) resetview::Offer(fonts, rect, "Volume", moved);
     }
   }
 }

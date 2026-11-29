@@ -36,7 +36,7 @@ block 615.014 461.261 12.126 0 0 0 0 0 0 58
 >       return normalize(d + vec3(0.000001)) * 40.0;
 >   return d / t.e123;
 > }
-> void mesh() {
+> void shape() {
 >   for (int i = 0; i < 12; ++i) {
 >     float a0 = 3.14159 * float(i) / 12.0;
 >     float a1 = 3.14159 * float(i + 1) / 12.0;
@@ -66,7 +66,7 @@ block 615.014 461.261 12.126 0 0 0 0 0 0 58
 >   p = pointOf(v) + p * 1.32;
 > }
 > // The hands, anywhere but infinity.
-> void mesh2() { model("cupped_hands_pair.obj"); }
+> void shape2() { model("cupped_hands_pair.obj"); }
 > void vert2(Tri v, inout vec3 p, inout vec3 n) {
 >   if (abs(v.e123) < 0.000001) {
 >     p = pointOf(v);
@@ -106,7 +106,7 @@ block -884.083 499.699 15.8141 0 0 0 0 0 0 59
 > // turned by a rotor R taking the y axis to the line's direction, and carried
 > // to the line's point nearest the origin.
 > 
-> void mesh() {
+> void shape() {
 >   float cylinderRadius = 0.2195;
 >   float cylinderHeight = 21.93;
 >   const int radialSegments = 16;
@@ -192,8 +192,8 @@ end
 axis 1 0 0 -0.0637 4 2 1 0
 ref 2 d
 axis 0 -172.973 1902.7 10.06 28.4 4 1.44166 0
-ref 4 mesh:cylinderRadius
-ref 4 mesh:cylinderHeight
+ref 4 shape:cylinderRadius
+ref 4 shape:cylinderHeight
 axis 1 0 0 0 4 5 1 0
 space 0 0 -826.426 1883.48 2 2.44 -0.28 10.1724 1 1 1
 point 2 a

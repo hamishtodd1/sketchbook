@@ -3,7 +3,7 @@
 // A viz is one box: `Viz(Tri, "Space");` on its first line, and then GLSL
 // functions with standard names --
 //
-//   `mesh`      lays the geometry down, with `emit(p, n, uv)`: run once, when the
+//   `shape`     lays the shape down, with `emit(p, n, uv)`: run once, when the
 //               window is built, and again whenever it is edited
 //   `vert`      the vertex shader: where each vertex goes, given the value
 //   `frag`      the fragment shader; optional, and without it the dw lights it
@@ -11,10 +11,10 @@
 //   `grab`      how far the pointer is from taking hold of it, in pixels
 //   `drag`      the value the pointer is now asking for
 //
-// A viz of more than one piece numbers the rest: `mesh2`, `vert2`, `frag2`, up
+// A viz of more than one piece numbers the rest: `shape2`, `vert2`, `frag2`, up
 // to 4. Everything else in the window is a helper, and every stage gets those.
 //
-// One box, three programs: a compute program running `mesh` and the three
+// One box, three programs: a compute program running `shape` and the three
 // questions, and a vertex and fragment shader for the drawing. Each gets only
 // the standard functions that are its own -- a `frag` using `fwidth` or
 // `discard` would not compile anywhere but a fragment shader -- and the rest of
@@ -99,6 +99,10 @@ struct Sources {
   // How many pieces, and which have what.
   int  pieces = 0;
   bool frag[kMaxPieces] = {};
+  // **How many times each value draws a piece** -- `const int copies = 50;`
+  // (`copies2` for the second piece...) -- so one shape is laid down once and
+  // drawn that many times per value, each copy placed by `vert`. One unless said.
+  int  copies[kMaxPieces] = {1, 1, 1, 1};
   // A piece whose mesh is a model read from a file rather than laid down by its
   // own GLSL -- `void mesh2() { model("hands.obj"); }` -- names the file here.
   // Its function is not compiled at all.
@@ -152,11 +156,13 @@ std::string ExampleRandom();
 std::vector<std::string> FunctionNames(const std::vector<std::string>& lines);
 // Every function a box defines, whatever it takes: first and last line.
 std::vector<std::pair<int, int>> FunctionSpans(const std::vector<std::string>& lines);
-// `mesh`, `vert2`, `grab`...: a name a viz gives a meaning to.
+// `shape`, `vert2`, `grab`...: a name a viz gives a meaning to.
 bool IsStandardName(const std::string& name);
-// What only a viz has -- `emit`, the pointer, the camera, `sbUncut` -- as
-// stand-ins that do nothing, for a viz box's own shader: there it is built as
-// any box is, for its windows, and nothing of a viz's is real.
+// What a viz has -- `emit`, the pointer, the camera, `sbUncut` -- as stand-ins
+// that do nothing, for every box's own shader. A viz box is built there as any
+// box is, for its windows; and an ordinary box's function may be called from a
+// viz (`emitRaindrop()` laying down a shape two vizes share), so it may use
+// them too. Only in a viz's own programs are they real.
 std::string Stubs();
 // The lines of a mesh that is a model file, `void mesh2() { model("x.obj"); }`:
 // not GLSL, so nothing but a viz's own build may see them.

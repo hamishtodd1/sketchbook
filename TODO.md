@@ -13,7 +13,7 @@ background's two colours. Still to come:
   What a press reaches is open: a uniform every viz in the window reads, or a
   function in the declaring box.
 - **Its own furnishings**, drawn by the window rather than by a value: Space's
-  cuboid, sky and walls; a grid; axes; a unit circle. Probably a `mesh()` in the
+  cuboid, sky and walls; a grid; axes; a unit circle. Probably a `shape()` in the
   declaring box, drawn behind everything.
 - **A cut**: what falls outside a region is not drawn (Space's `cullOutside`),
   with the region and whether it starts on.

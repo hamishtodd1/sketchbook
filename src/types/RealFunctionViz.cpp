@@ -15,6 +15,7 @@
 #include "carry.h"
 #include "hover.h"
 #include "theme.h"
+#include "resetview.h"
 #include "windowname.h"
 
 namespace sb {
@@ -55,6 +56,13 @@ std::string FormatTick(float value, float step) {
   std::string out = buffer;
   if (out == "-0") out = "0";
   return out;
+}
+
+// Whether a plot's pan or scale is not as it opened, so Reset view has
+// something to put back.
+bool ViewMoved(const Plot& plot) {
+  const Plot fresh{};
+  return plot.centre.x != fresh.centre.x || plot.centre.y != fresh.centre.y || plot.span != fresh.span;
 }
 
 }  // namespace
@@ -401,6 +409,11 @@ bool PlotPanel::HandleInput(const Viewport& viewport, FontStore& fonts) {
     Plot& plot = plots_[i];
     if (!Shown(plot)) continue;   // not drawn, so not there to be used
     const Rectangle rect = RectFor(i, viewport, fonts);
+    if (resetview::Pressed(fonts, rect, "Plot", pointer, ViewMoved(plot))) {
+      plot.centre = Plot{}.centre;
+      plot.span = Plot{}.span;
+      return true;
+    }
     const bool onRim = PointOnRim(rect, pointer);
     if (!CheckCollisionPointRec(pointer, rect) && !onRim) continue;
 
@@ -573,8 +586,11 @@ void PlotPanel::Draw(const Viewport& viewport, FontStore& fonts) const {
     DrawRectangleRoundedLinesEx(rect, 0.06f, 8, 1.0f, kAxisBorder);
 
     if (carried || PointOnRim(rect, hover::Pointer())) DrawRim(rect, zoom, carried);
-    if (carried || CheckCollisionPointRec(hover::Pointer(), rect) || PointOnRim(rect, hover::Pointer())) {
+    const bool moved = ViewMoved(plot);
+    if (carried || CheckCollisionPointRec(hover::Pointer(), rect) || PointOnRim(rect, hover::Pointer()) ||
+        resetview::Over(fonts, rect, "Plot", hover::Pointer(), moved)) {
       windowname::Offer(rect, "Plot");
+      if (!carried) resetview::Offer(fonts, rect, "Plot", moved);
     }
 
     // Nothing spills out of the card, so a steep curve does not scribble over

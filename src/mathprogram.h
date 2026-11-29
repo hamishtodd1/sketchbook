@@ -457,7 +457,7 @@ class Program {
 
   // `Samples(float, 24);` makes a box a **sampler**: it says how a type's space
   // is spread out, and how thickly, rather than declaring a value of its own.
-  // Its body lays samples down with `pick(...)`, exactly as a viz's `mesh` lays
+  // Its body lays samples down with `pick(...)`, exactly as a viz's `shape` lays
   // vertices down with `emit(...)`, and for the same reason -- a spread is
   // geometry, and geometry belongs on the GPU.
   const std::string& samplerType() const { return samplerType_; }

@@ -27,7 +27,7 @@ flags: `--screenshot <file.png> --frames <n> --width <w> --height <h>`,
 `--open <file>`, `--vr`, `--verbose`, `--assemble <file>`, `--describe`, `--converse "..."`,
 `--animate_text_transition "<code>" ["<code or $latex$>"]`, `--edit <recording>`
 (with `--playhead <s>`, `--play`, `--edit-keys`), `--list-devices`; `--dev-keys`
-has `record`, `menu`, `match` (the camera-matching screen, without VR), `newbox:`, `drop`, `pan:`, `zoom:factor,seconds`, `volpan:dx,dy` (the first volume panned), `mouse:x,y,down` (the mouse injected from the next frame on, as the VR pointer is), `wait:frames`. **Never record with the real
+has `record`, `menu`, `match` (the camera-matching screen, without VR), `newbox:`, `drop`, `pan:`, `zoom:factor,seconds`, `volpan:dx,dy` (the first volume panned), `maximize`, `mouse:x,y,down` (the mouse injected from the next frame on, as the VR pointer is), `wait:frames`. **Never record with the real
 camera or microphone in a test**: set `SKETCHBOOK_TEST_CAPTURE=1`.
 How to test on this machine
 without disturbing Hamish's own session is in `TECHNICAL.md`, *Building and
@@ -58,9 +58,11 @@ testing* -- read it before launching anything.
   second reply or so with one short question naming a group and its time ("Got
   five minutes for the desktop checks?") -- his time and setup vary, so it is
   his call which, if any.
-- **`prompt/system.md` tells Claude-in-the-app how the language works.** When the
-  language or the windows change, change it too, or the Claude in the app is told
-  something false.
+- **`prompt/system.md` tells Claude-in-the-app how the language works and how
+  the app is used.** When the language, the windows, or how anything is driven
+  (a control, a key, the menu, VR, recording) changes, change it too, or the
+  Claude in the app is told something false -- or nothing, and cannot answer
+  "how do I...?".
 
 ## Hard rules
 

@@ -335,7 +335,7 @@ std::string VizzesSource(const std::vector<Function>& fns, const Canvas& canvas,
     volume = volume || d.dw == "Volume";
   }
   out += vizglsl::FunctionHelpers(paintReal, paintColour, paintComplex, surface, volume);
-  out += "vec4 sbTint;\n";
+  // `sbTint` is declared with the stand-ins (vizglsl::Stubs), ahead of this.
   for (const Drawn& d : drawn) out += canvas.functionVizes.at(d.type + "@" + d.dw).text;
   return out;
 }
@@ -474,7 +474,7 @@ std::string SampleDispatch(const std::vector<Function>& fns, const clifford::Sig
 
 // A sampler box: `Samples(float, 24);` and a body that lays samples down.
 //
-// The same shape as a viz's `mesh`, and for the same reason -- a spread of
+// The same shape as a viz's `shape`, and for the same reason -- a spread of
 // points is geometry, and geometry belongs on the GPU. One invocation: these
 // are short loops, and laying them down in parallel would only mean sorting
 // them again afterwards.
@@ -1690,7 +1690,7 @@ void Program::Rebuild(const std::vector<std::string>& lines, const Canvas& canva
   if (!vizOf.empty()) {
     std::erase_if(spans, [](const Span& span) { return vizglsl::IsStandardName(span.head.name); });
   }
-  // Every other function -- one of two arguments, or none, or a viz's `mesh` --
+  // Every other function -- one of two arguments, or none, or a viz's `shape` --
   // is hoisted whole, as written: GLSL, compiled, never drawn.
   std::vector<std::pair<int, int>> otherSpans;
   std::vector<std::string>         otherNames;
@@ -2733,7 +2733,7 @@ void Program::Rebuild(const std::vector<std::string>& lines, const Canvas& canva
 
   // A sampler box has no variables and wants none either: what it produces is a
   // spread of points for somebody else's function to be fed from. It is the
-  // same shape as a viz's `mesh` -- a compute shader writing into a buffer
+  // same shape as a viz's `shape` -- a compute shader writing into a buffer
   // through an atomic counter -- because a spread of points is geometry.
   if (!samplerType_.empty()) {
     variables_.clear();
@@ -3147,7 +3147,7 @@ void Program::Rebuild(const std::vector<std::string>& lines, const Canvas& canva
 
   const std::string head =
       ShaderPrologue(variables, signature, algebraTypes,
-                     vizOf.empty() ? imports : vizglsl::Stubs() + imports, functions + copies,
+                     vizglsl::Stubs() + imports, functions + copies,
                      seed, functionNames_, functions_, complex, colour, canvas, importedSource_,
                      traceGlobals, &prologueLines, &functionsAt, &sharedAt);
   // The box's lines appear twice: hoisted above main, and again inside it. The

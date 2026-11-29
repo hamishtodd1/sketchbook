@@ -8,11 +8,20 @@
 #include "selection.h"
 #include "hover.h"
 #include "theme.h"
+#include "resetview.h"
 #include "windowname.h"
 
 namespace sb {
 namespace {
 
+// Whether a view's pan, scale or turn is not as it opened, so Reset view has
+// something to put back.
+bool ViewMoved(const SurfaceView& view) {
+  const SurfaceView fresh{};
+  return view.centre.x != fresh.centre.x || view.centre.y != fresh.centre.y ||
+         view.span != fresh.span || view.orbit.x != fresh.orbit.x ||
+         view.orbit.y != fresh.orbit.y || view.orbit.z != fresh.orbit.z;
+}
 
 }  // namespace
 
@@ -159,6 +168,12 @@ bool SurfacePanel::HandleInput(const Viewport& viewport, FontStore& fonts) {
 
   for (std::size_t i = 0; i < views_.size(); ++i) {
     const Rectangle rect = RectFor(i, viewport, fonts);
+    if (resetview::Pressed(fonts, rect, "Surface", pointer, ViewMoved(views_[i]))) {
+      views_[i].centre = SurfaceView{}.centre;
+      views_[i].span = SurfaceView{}.span;
+      views_[i].orbit = SurfaceView{}.orbit;
+      return true;
+    }
     const bool      onRim = PointOnRim(rect, pointer);
     if (!CheckCollisionPointRec(pointer, rect) && !onRim) continue;
 
@@ -203,8 +218,11 @@ void SurfacePanel::Draw(const Viewport& viewport, FontStore& fonts) const {
     view.block->DrawSurfaceInto(rect, view.centre, view.span, view.orbit);
     DrawRectangleLinesEx(rect, std::max(1.0f, 1.0f * zoom), Fade(kCodeFg, 0.25f));
     if (carried || PointOnRim(rect, hover::Pointer())) DrawRim(rect, zoom, carried);
-    if (carried || CheckCollisionPointRec(hover::Pointer(), rect) || PointOnRim(rect, hover::Pointer())) {
+    const bool moved = ViewMoved(view);
+    if (carried || CheckCollisionPointRec(hover::Pointer(), rect) || PointOnRim(rect, hover::Pointer()) ||
+        resetview::Over(fonts, rect, "Surface", hover::Pointer(), moved)) {
       windowname::Offer(rect, "Surface");
+      if (!carried) resetview::Offer(fonts, rect, "Surface", moved);
     }
   }
 }

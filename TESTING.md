@@ -10,25 +10,35 @@ fits it.
 
 ## Desktop only -- about ten minutes
 
+- **The window comes back as it was.** First, if it opens fullscreen, Escape >
+  Leave fullscreen (fullscreen wins over everything, and yours was on). Then
+  maximize it, close, reopen: maximized. Un-maximize, move and resize it,
+  close, reopen: there, that size.
 - **Closing a new canvas asks for a name.** Escape > New canvas, type something,
   close the window: Save As comes up. Cancel, and it should not be in Recent
   next time; do it again and save, and it should be where you saved it. A new
   canvas left empty closes without asking.
 - **A window of your own.** In a box, `DisplayWindow("Circles", 2);`; in another,
-  `Viz(float, "Circles");` with a `mesh` and a `vert` (a ring of radius `v` is a
+  `Viz(float, "Circles");` with a `shape` and a `vert` (a ring of radius `v` is a
   good start); in a third, a couple of `float`s. They should get a Circles
   window with a gradient behind it; right-drag pans it, the wheel zooms about
   the pointer. Then `DisplayWindow("Blocks", 3);` and a viz there: the window
   orbits on the right button and its values are lit. Your LieCircleGeometry
   sketch (in Recent) is the real test.
+- **Reset view.** Pan or zoom a Plot, a Plane, a Surface, a volume, a Space
+  window and the LieCircleGeometry window, then point at each: Reset view just
+  above the top-right corner, level with the name, which puts it back. Untouched,
+  or after a reset, no button. Scroll a number line until a knob is off its
+  end: the button comes up, and pressing it brings every knob back in sight.
+  Pressing it where it overlaps a box above should not put the caret in the box.
 
 - **Panning a volume** -- now also with the caret in its box, which stopped it
   before. In `sketches/volume.sketch`, left-drag inside the volume: the cloud moves with the pointer, the cube's edges stay where they
   are, and a small sphere shows at the middle (and `q` lights up in the box).
   Right-drag turns it as a ball under the pointer: the near side follows the
-  pointer whichever way it is dragged. Hover `q` in the box: the sphere shows. Hover an
-  edge of the cube: a Recentre button comes up top right; pressing it puts the
-  cloud, the turn and the zoom back.
+  pointer whichever way it is dragged. Hover `q` in the box: the sphere shows. Point at it
+  once it is panned: Reset view above its top-right corner puts the cloud, the
+  turn and the zoom back.
 - **The way back.** Pan right off everything: a blue arrow at the window's edge
   should point at the nearest thing, and following it gets you back. Zoom all
   the way out and in: it stops at a tenth and at eight times.

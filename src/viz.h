@@ -68,7 +68,7 @@ struct VizFrame {
 // One viz window, compiled.
 class VizGpu {
  public:
-  // Compiles the three programs and runs `mesh`. False, with the driver's log,
+  // Compiles the three programs and runs `shape`. False, with the driver's log,
   // if a program would not compile. `program` is the box's, whose imported
   // knobs -- what the viz takes from its sketch -- are set on every run.
   bool Build(const vizglsl::Sources& sources, const mathprogram::Program* program,
@@ -126,10 +126,11 @@ class VizGpu {
   Shader       draw_{};
   unsigned int mesh_[vizglsl::kMaxPieces] = {};
   int          meshCount_[vizglsl::kMaxPieces] = {};
+  int          copies_[vizglsl::kMaxPieces] = {1, 1, 1, 1};   // each value's copies of each piece
   int          pieces_ = 0;
   bool         model_[vizglsl::kMaxPieces] = {};
   const mathprogram::Program* program_ = nullptr;
-  std::vector<float>          meshedWith_;   // the knobs when `mesh` last ran
+  std::vector<float>          meshedWith_;   // the knobs when `shape` last ran
   int          valueFloats_ = 1;
   bool         grab_ = false;
   bool         drag_ = false;

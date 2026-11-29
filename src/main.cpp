@@ -376,6 +376,28 @@ int main(int argc, char** argv) {
   // window it will actually be seen in. Not for a capture, and not when a size
   // was asked for: both want exactly the window they named.
   if (args.frames == 0 && !args.sized && sb::settings::Fullscreen()) app.SetFullscreen(true);
+  // **So is the window**: where it was, how big, and whether maximized
+  // (`window x y width height maximized` in the settings). Only where that is
+  // still on a screen -- a monitor can have gone since.
+  const bool keepWindow = args.frames == 0 && !args.sized;
+  if (keepWindow && !sb::settings::Fullscreen()) {
+    int x = 0, y = 0, w = 0, h = 0, maximized = 0;
+    if (std::sscanf(sb::settings::Value("window").c_str(), "%d %d %d %d %d", &x, &y, &w, &h,
+                    &maximized) == 5 &&
+        w >= 200 && h >= 150) {
+      bool onScreen = false;
+      for (int m = 0; m < GetMonitorCount(); ++m) {
+        const Vector2 at = GetMonitorPosition(m);
+        onScreen = onScreen || (x + 40 >= at.x && x + 40 < at.x + GetMonitorWidth(m) &&
+                                y + 10 >= at.y && y + 10 < at.y + GetMonitorHeight(m));
+      }
+      if (onScreen) {
+        SetWindowSize(w, h);
+        SetWindowPosition(x, y);
+      }
+      if (maximized != 0) MaximizeWindow();
+    }
+  }
 
   sb::Editor editor;
   if (!args.edit.empty()) {
@@ -443,6 +465,24 @@ int main(int argc, char** argv) {
   }
   editor.Close();
   if (IsAudioDeviceReady()) CloseAudioDevice();
+  // The window as it is left, for next time. Maximized, the size it had before
+  // is what is kept, since that is what un-maximizing should give back.
+  if (keepWindow && !sb::settings::Fullscreen()) {
+    int x = 0, y = 0, w = 0, h = 0, maximized = 0;
+    std::sscanf(sb::settings::Value("window").c_str(), "%d %d %d %d %d", &x, &y, &w, &h, &maximized);
+    if (!IsWindowMaximized() && !IsWindowMinimized()) {
+      const Vector2 at = GetWindowPosition();
+      x = static_cast<int>(at.x);
+      y = static_cast<int>(at.y);
+      w = GetScreenWidth();
+      h = GetScreenHeight();
+    }
+    if (w > 0 && h > 0) {
+      char text[96];
+      std::snprintf(text, sizeof(text), "%d %d %d %d %d", x, y, w, h, IsWindowMaximized() ? 1 : 0);
+      sb::settings::Remember("window", text);
+    }
+  }
   app.Shutdown();
   sb::touch::Shutdown();
   CloseWindow();

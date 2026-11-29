@@ -186,6 +186,7 @@ bool VizGpu::Build(const vizglsl::Sources& sources, const mathprogram::Program* 
   program_ = program;
   example_ = sources.example;
   pieces_ = sources.pieces;
+  for (int k = 0; k < vizglsl::kMaxPieces; ++k) copies_[k] = std::max(sources.copies[k], 1);
   valueFloats_ = sources.stride;
   grab_ = sources.grab;
   drag_ = sources.drag;
@@ -235,7 +236,7 @@ bool VizGpu::Build(const vizglsl::Sources& sources, const mathprogram::Program* 
   rlEnableShader(compute_);
   for (int k = 0; k < pieces_; ++k) {
     // A model is read from its file into a buffer the size of it, in the same
-    // layout `mesh` writes: the count, then eight numbers a corner.
+    // layout `shape` writes: the count, then eight numbers a corner.
     if (!sources.model[k].empty()) {
       std::vector<float> corners;
       std::string        why;
@@ -324,7 +325,7 @@ void VizGpu::Draw(unsigned int values, int count, const VizFrame& frame) const {
     if (meshCount_[k] < 3) continue;
     rlBindShaderBuffer(mesh_[k], 1);
     SetInt(drawAt_.piece, k);
-    glext::DrawArraysInstanced(glext::kTriangles, 0, meshCount_[k], count);
+    glext::DrawArraysInstanced(glext::kTriangles, 0, meshCount_[k], count * copies_[k]);
   }
   rlDisableVertexArray();
   rlEnableBackfaceCulling();

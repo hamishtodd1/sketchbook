@@ -33,18 +33,28 @@ inline Pending& Slot() {
 // A dw being pointed at, or carried, says what it is called.
 inline void Offer(Rectangle rect, const char* name) { Slot() = {true, rect, name}; }
 
+constexpr float kEm = 15.0f;
+constexpr float kPadX = 7.0f;
+constexpr float kPadY = 3.0f;
+// How far above the window's top the tag's bottom is: clear of its rim.
+constexpr float kAbove = kRimThickness + 3.0f;
+
+inline float TagWidth(FontStore& fonts, const std::string& name) {
+  return text::Measure(fonts, Face::MainRegular, name, kEm) + kPadX * 2.0f;
+}
+inline float TagHeight(FontStore& fonts) {
+  return text::LineHeight(fonts, Face::MainRegular, kEm) + kPadY * 2.0f;
+}
+
 // Written just above the window's top-left corner, clear of its rim, at a fixed
 // size on screen like every other piece of chrome. Then forgotten: it is
 // offered again next frame if the window is still being pointed at.
 inline void Draw(FontStore& fonts) {
   Pending& pending = Slot();
   if (!pending.any) return;
-  constexpr float kEm = 15.0f;
-  constexpr float kPadX = 7.0f;
-  constexpr float kPadY = 3.0f;
-  const float wide = text::Measure(fonts, Face::MainRegular, pending.name, kEm) + kPadX * 2.0f;
-  const float tall = text::LineHeight(fonts, Face::MainRegular, kEm) + kPadY * 2.0f;
-  const Rectangle tag = {pending.rect.x, pending.rect.y - kRimThickness - 3.0f - tall, wide, tall};
+  const float wide = TagWidth(fonts, pending.name);
+  const float tall = TagHeight(fonts);
+  const Rectangle tag = {pending.rect.x, pending.rect.y - kAbove - tall, wide, tall};
   DrawRectangleRounded(tag, 0.35f, 8, kRimActive);
   text::Draw(fonts, Face::MainRegular, pending.name,
              {tag.x + kPadX, tag.y + kPadY + text::Ascent(fonts, Face::MainRegular, kEm)}, kEm,

@@ -28,10 +28,10 @@ struct Standard {
   Stage       stage = Stage::Compute;
 };
 
-// `mesh`, `vert3`, `grab`... or nothing, for a helper. `bad` is set for a name
+// `shape`, `vert3`, `grab`... or nothing, for a helper. `bad` is set for a name
 // that is standard but numbered out of range.
 bool StandardName(const std::string& name, Standard* out, std::string* bad) {
-  static const char* const kBases[] = {"mesh", "vert",  "frag",   "position",
+  static const char* const kBases[] = {"shape", "vert",  "frag",   "position",
                                        "grab", "drag", "example"};
   for (const char* base : kBases) {
     const std::size_t n = std::char_traits<char>::length(base);
@@ -185,7 +185,7 @@ std::vector<bool> ModelLines(const std::vector<std::string>& lines) {
   for (const Span& span : Functions(lines)) {
     Standard    found;
     std::string bad;
-    if (!StandardName(span.name, &found, &bad) || found.base != "mesh") continue;
+    if (!StandardName(span.name, &found, &bad) || found.base != "shape") continue;
     std::string text;
     for (int i = span.first; i <= span.last && i < static_cast<int>(lines.size()); ++i) {
       text += lines[static_cast<std::size_t>(i)] + "\n";
@@ -327,7 +327,7 @@ Sources AssembleFunction(const std::vector<std::string>& lines, const std::strin
     if (span.name == "frag") frag = true;
     else if (span.name == "grab") out.grab = true;
     else if (span.name == "example") out.example = true;
-    else if (span.name == "mesh" || span.name == "vert" || span.name == "position" ||
+    else if (span.name == "shape" || span.name == "vert" || span.name == "position" ||
              span.name == "drag") {
       out.error = "a viz of a function is drawn in its fragments: it has `frag`, and `grab`, "
                   "and no `" + span.name + "`";
@@ -522,12 +522,12 @@ std::string FunctionHelpers(bool paintReal, bool paintColour, bool paintComplex,
   if (surface || volume) {
     // Where the eye is and which way is up, and the patch being looked at.
     out +=
-        "vec3 sbEye() {\n"
+        "vec3 sbToEye() {\n"
         "  return vec3(-sin(sbOrbit.x) * cos(sbOrbit.y), sin(sbOrbit.y),\n"
         "              cos(sbOrbit.x) * cos(sbOrbit.y));\n"
         "}\n"
         "void sbFrame(out vec3 fwd, out vec3 rt, out vec3 up) {\n"
-        "  fwd = -sbEye();\n"
+        "  fwd = -sbToEye();\n"
         // Straight down leaves 'which way is up' with no answer, so it is given
         // one rather than left to a normalize of nothing.
         "  vec3 wup = abs(fwd.y) > 0.999 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);\n"
@@ -550,7 +550,7 @@ std::string FunctionHelpers(bool paintReal, bool paintColour, bool paintComplex,
         "  vec2 mid = sbMid();\n"
         "  float span = sbHalfSpan();\n"
         "  o = vec3(mid.x, 0.0, mid.y) + (film.x * rt + film.y * up) * span +\n"
-        "      sbEye() * (sbLift * 3.0 + span * 3.0);\n"
+        "      sbToEye() * (sbLift * 3.0 + span * 3.0);\n"
         "  d = fwd;\n"
         "}\n"
         "float sbHeightAt(vec2 q) { return clamp(" + Spliced("value", "R2ToR", "Surface") +
@@ -666,6 +666,60 @@ Sources Assemble(const std::vector<std::string>& lines, const std::string& type,
   const std::vector<Span> spans = Functions(lines);
   bool mesh[kMaxPieces] = {};
   bool vert[kMaxPieces] = {};
+  // Whether a piece's `vert` takes the vertex's uv too -- a fourth parameter --
+  // so a mesh of many copies can tag each with which it is, and `vert` place
+  // each one apart. Counted from its head, from its opening bracket to the one
+  // that closes it.
+  bool vertUv[kMaxPieces] = {};
+  // And whether it takes which copy it is placing -- an `int` second parameter:
+  // `void vert(T v, int copy, inout vec3 p, inout vec3 n)`.
+  bool vertCopy[kMaxPieces] = {};
+  // A head's parameters, as written, from its opening bracket to the one that
+  // closes it.
+  const auto parameters = [&](const Span& span) {
+    std::vector<std::string> said;
+    std::string head;
+    for (int l = span.first; l < static_cast<int>(lines.size()) && l <= span.first + 4; ++l) {
+      head += lines[static_cast<std::size_t>(l)] + " ";
+      if (head.find(')') != std::string::npos) break;
+    }
+    const std::size_t open = head.find(span.name + "(");
+    if (open == std::string::npos) return said;
+    std::string one;
+    int         depth = 0;
+    for (std::size_t i = open + span.name.size() + 1; i < head.size(); ++i) {
+      const char c = head[i];
+      if (c == ')' && depth == 0) break;
+      if (c == '(') ++depth;
+      if (c == ')') --depth;
+      if (c == ',' && depth == 0) {
+        said.push_back(one);
+        one.clear();
+        continue;
+      }
+      one += c;
+    }
+    if (one.find_first_not_of(" \t") != std::string::npos) said.push_back(one);
+    for (std::string& p : said) {
+      const std::size_t from = p.find_first_not_of(" \t");
+      p = from == std::string::npos ? std::string() : p.substr(from);
+    }
+    return said;
+  };
+  // `const int copies = 50;` at the top of the box, or `copies2` and so on.
+  for (const std::string& line : lines) {
+    std::size_t at = line.find_first_not_of(" \t");
+    if (at == std::string::npos || line.compare(at, 10, "const int ") != 0) continue;
+    at = line.find_first_not_of(" \t", at + 10);
+    if (at == std::string::npos || line.compare(at, 6, "copies") != 0) continue;
+    at += 6;
+    int piece = 0;
+    if (at < line.size() && line[at] >= '2' && line[at] <= '4') piece = line[at++] - '1';
+    at = line.find_first_not_of(" \t", at);
+    if (at == std::string::npos || line[at] != '=') continue;
+    const int many = std::atoi(line.c_str() + at + 1);
+    if (many >= 1) out.copies[piece] = std::min(many, 1000000);
+  }
   std::vector<std::pair<Span, Stage>> standard;
   for (const Span& span : spans) {
     Standard found;
@@ -679,8 +733,13 @@ Sources Assemble(const std::vector<std::string>& lines, const std::string& type,
       continue;   // a helper, which every stage gets
     }
     standard.emplace_back(span, found.stage);
-    if (found.base == "mesh") mesh[found.piece] = true;
-    if (found.base == "vert") vert[found.piece] = true;
+    if (found.base == "shape") mesh[found.piece] = true;
+    if (found.base == "vert") {
+      vert[found.piece] = true;
+      const std::vector<std::string> said = parameters(span);
+      vertCopy[found.piece] = said.size() >= 2 && said[1].rfind("int ", 0) == 0;
+      vertUv[found.piece] = !said.empty() && said.back().rfind("vec2 ", 0) == 0;
+    }
     if (found.base == "frag") out.frag[found.piece] = true;
     if (found.base == "position" && found.piece == 0) out.position = true;
     if (found.base == "grab") out.grab = true;
@@ -688,16 +747,17 @@ Sources Assemble(const std::vector<std::string>& lines, const std::string& type,
     if (found.base == "example") out.example = true;
   }
   if (!mesh[0]) {
-    out.error = "a viz lays its geometry down in `void mesh()`";
+    out.error = "a viz lays its shape down in `void shape()`";
     return out;
   }
+  // A shape with no `vert` stays where it was laid down -- the empty `vert`,
+  // which is simply not called. A `vert` with no shape has nothing to place.
   for (int k = 0; k < kMaxPieces; ++k) {
-    if (mesh[k] != vert[k]) {
+    if (vert[k] && !mesh[k]) {
       const std::string n = (k == 0) ? "" : std::to_string(k + 1);
-      out.error = mesh[k] ? "`mesh" + n + "` needs a `vert" + n + "` to place it"
-                          : "`vert" + n + "` has no `mesh" + n + "` to place";
+      out.error = "`vert" + n + "` has no `shape" + n + "` to place";
       for (const auto& [span, stage] : standard) {
-        if (span.name == (mesh[k] ? "mesh" : "vert") + n) out.errorLine = span.first;
+        if (span.name == "vert" + n) out.errorLine = span.first;
       }
       return out;
     }
@@ -706,12 +766,12 @@ Sources Assemble(const std::vector<std::string>& lines, const std::string& type,
   }
   for (int k = out.pieces; k < kMaxPieces; ++k) {
     if (mesh[k] || out.frag[k]) {
-      out.error = "the pieces are numbered without gaps: `mesh`, `mesh2`, `mesh3`";
+      out.error = "the pieces are numbered without gaps: `shape`, `shape2`, `shape3`";
       return out;
     }
   }
 
-  // **A mesh can be a model** read from a file: a `meshN` whose whole body is
+  // **A shape can be a model** read from a file: a `shapeN` whose whole body is
   // `model("file.obj");`. Its lines never reach a compiler -- GLSL has no
   // strings, and neither does the operator rewrite -- and the geometry is read
   // from the file when the viz is built.
@@ -719,7 +779,7 @@ Sources Assemble(const std::vector<std::string>& lines, const std::string& type,
   for (const auto& [span, stage] : standard) {
     Standard found;
     std::string bad;
-    if (!StandardName(span.name, &found, &bad) || found.base != "mesh") continue;
+    if (!StandardName(span.name, &found, &bad) || found.base != "shape") continue;
     std::string text;
     for (int i = span.first; i <= span.last && i < static_cast<int>(lines.size()); ++i) {
       text += lines[static_cast<std::size_t>(i)] + "\n";
@@ -967,7 +1027,7 @@ Sources Assemble(const std::vector<std::string>& lines, const std::string& type,
   for (int k = 0; k < out.pieces; ++k) {
     // A model's piece is filled from its file, so there is nothing to run.
     if (!out.model[k].empty()) continue;
-    computeMain += "    if (sbPiece == " + std::to_string(k) + ") " + numbered("mesh", k) +
+    computeMain += "    if (sbPiece == " + std::to_string(k) + ") " + numbered("shape", k) +
                    "();\n";
   }
   computeMain +=
@@ -990,21 +1050,33 @@ Sources Assemble(const std::vector<std::string>& lines, const std::string& type,
   out.compute = padded(compute) + bodyFor(Stage::Compute) + computeMain;
 
   // --- the drawing ------------------------------------------------------------
+  // Each instance is a value and a copy of the piece for it: the values are
+  // drawn `copies` times over, value after value.
+  std::string copiesOf = "1";
+  for (int k = out.pieces; k-- > 0;) {
+    copiesOf = "(sbPiece == " + std::to_string(k) + " ? " + std::to_string(out.copies[k]) + " : " +
+               copiesOf + ")";
+  }
   std::string vertexMain =
       "void main() {\n"
       "  sbRandState = sbHash(uint(gl_VertexID) + 7919u * uint(gl_InstanceID));\n" + seed +
+      "  int sbCopies = " + copiesOf + ";\n"
+      "  int sbWhich = gl_InstanceID / sbCopies;\n"
+      "  int sbCopy = gl_InstanceID - sbWhich * sbCopies;\n"
       "  int b = gl_VertexID * 8;\n"
       "  vec3 p = vec3(sbMeshV[b], sbMeshV[b + 1], sbMeshV[b + 2]);\n"
       "  vec3 n = vec3(sbMeshV[b + 3], sbMeshV[b + 4], sbMeshV[b + 5]);\n"
       "  vec2 uv = vec2(sbMeshV[b + 6], sbMeshV[b + 7]);\n"
-      "  " + type + " v = sbValue(gl_InstanceID);\n";
+      "  " + type + " v = sbValue(sbWhich);\n";
   for (int k = 0; k < out.pieces; ++k) {
-    vertexMain += "  " + std::string(k == 0 ? "if" : "else if") + " (sbPiece == " +
-                  std::to_string(k) + ") " + numbered("vert", k) + "(v, p, n);\n";
+    if (!vert[k]) continue;
+    vertexMain += "  if (sbPiece == " +
+                  std::to_string(k) + ") " + numbered("vert", k) + "(v, " +
+                  (vertCopy[k] ? "sbCopy, " : "") + "p, n" + (vertUv[k] ? ", uv" : "") + ");\n";
   }
   vertexMain +=
-      "  sbInstanceV = gl_InstanceID;\n"
-      "  sbTintV = sbTintOf(gl_InstanceID);\n"
+      "  sbInstanceV = sbWhich;\n"
+      "  sbTintV = sbTintOf(sbWhich);\n"
       "  sbUncutV = sbUncut ? 1.0 : 0.0;\n"
       "  sbPV = p;\n"
       "  sbNV = n;\n"

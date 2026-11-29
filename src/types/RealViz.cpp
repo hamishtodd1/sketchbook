@@ -15,6 +15,7 @@
 #include "hover.h"
 #include "theme.h"
 #include "rlgl.h"
+#include "resetview.h"
 #include "windowname.h"
 
 namespace sb {
@@ -295,6 +296,16 @@ void NumberlinePanel::Reframe(NumberLine& line) const {
   // Values that coincide say nothing about what scale to read them at, so in
   // that one case the axis keeps the scale it already had.
   if (wanted > kMinSpan) line.span = std::min(wanted, kMaxSpan);
+}
+
+bool NumberlinePanel::OutOfSight(const NumberLine& line) const {
+  const float low = line.centre - line.span * 0.5f, high = line.centre + line.span * 0.5f;
+  for (const NumberlineRef& ref : line.refs) {
+    const mathprogram::Variable* variable = Resolve(ref);
+    if (variable == nullptr || !variable->known || !Shown(ref)) continue;
+    if (variable->value < low || variable->value > high) return true;
+  }
+  return false;
 }
 
 void NumberlinePanel::Forget(const CodeBlock* block) {
@@ -1161,6 +1172,10 @@ bool NumberlinePanel::HandleInput(const Viewport& viewport, FontStore& fonts, co
     NumberLine& line = lines_[i];
     if (!Shown(line)) continue;
     const Rectangle row = RectFor(i, viewport, fonts);
+    if (resetview::Pressed(fonts, row, "Numberline", pointer, OutOfSight(line))) {
+      Reframe(line);
+      return true;
+    }
     const bool onRim = PointOnRim(row, pointer);
     if (!CheckCollisionPointRec(pointer, row) && !onRim) continue;
 
@@ -1309,8 +1324,11 @@ void NumberlinePanel::Draw(const Viewport& viewport, FontStore& fonts, VizStore&
     }
 
     if (carried || PointOnRim(row, hover::Pointer())) DrawRim(row, zoom, carried);
-    if (carried || CheckCollisionPointRec(hover::Pointer(), row) || PointOnRim(row, hover::Pointer())) {
+    const bool hidden = OutOfSight(line);
+    if (carried || CheckCollisionPointRec(hover::Pointer(), row) || PointOnRim(row, hover::Pointer()) ||
+        resetview::Over(fonts, row, "Numberline", hover::Pointer(), hidden)) {
       windowname::Offer(row, "Numberline");
+      if (!carried) resetview::Offer(fonts, row, "Numberline", hidden);
     }
 
 

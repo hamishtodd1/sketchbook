@@ -23,6 +23,7 @@
 #include "hover.h"
 #include "theme.h"
 #include "touch.h"
+#include "resetview.h"
 #include "windowname.h"
 #include "wayback.h"
 #include "inject.h"
@@ -1289,6 +1290,8 @@ void App::DevKeysStep() {
     else if (key == "record") Recording() ? StopRecording() : StartRecording();
     // Dev: Escape on the canvas -- the menu, open or shut.
     else if (key == "menu") menu_.Toggle();
+    // Dev: the window maximized, as its title bar's button would.
+    else if (key == "maximize") MaximizeWindow();
     // Dev: matching the camera, without VR -- for looking at its screen.
     else if (key == "match") StartCameraMatch(/*withoutVr=*/true);
     // Dev: a second box of these lines (`|` between them) where the view is
@@ -2653,6 +2656,15 @@ void App::Update() {
       !grabbingSelection) {
     ClearSelection();
   }
+  // Reset view is drawn over every window and box, so a press on it is the
+  // window's before anything under the button is asked. Each window asks it
+  // first, for itself.
+  if (canvasActive && !consumed && resetview::PressedOnLast(GetMousePosition())) {
+    consumed = numberlines_.HandleInput(viewport_, fonts_, codeBlocks_) ||
+               plots_.HandleInput(viewport_, fonts_) || shaders_.HandleInput(viewport_, fonts_) ||
+               surfaces_.HandleInput(viewport_, fonts_) || volumes_.HandleInput(viewport_, fonts_) ||
+               spaces_.HandleInput(viewport_, fonts_);
+  }
   // An error balloon is drawn over everything but the conversations, so a click
   // on one is the balloon's -- its copy button, or putting it away -- and
   // nothing under it is touched.
@@ -3094,6 +3106,7 @@ void App::Draw() {
 
   // The name of the window being pointed at, over every window so none covers it.
   windowname::Draw(fonts_);
+  resetview::Draw(fonts_, hover::Pointer());
 
   if (lassoActive_) DrawLasso(lasso_);
   DrawWayBack();

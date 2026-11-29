@@ -318,6 +318,9 @@ class NumberlinePanel : public Resizable {
   // Points the line at everything now on it. Used when two lines merge, since
   // the host's old window need not contain the arriving value at all.
   void Reframe(NumberLine& line) const;
+  // Whether a value on it is off its ends, which is when Reset view
+  // (resetview.h) has something to do: Reframe, to bring everything in sight.
+  bool OutOfSight(const NumberLine& line) const;
 
   std::vector<NumberLine> lines_;
   Remembered<NumberLine>  gone_;   // taken away for now (remembered.h)

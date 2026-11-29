@@ -616,9 +616,20 @@ conjugate.
   is the function's argument, the cube's middle. **A small wireframe sphere
   marks that middle** while the argument is pointed at (there or in the box) or
   the cloud is being panned; the wheel zooms about it, so zooming never moves
-  it. **Near the cube's edges a Recentre button comes up** and stays long enough
-  to reach: it puts the argument back at the origin, and the turn and the zoom
-  back to how the window opened.
+  it. Its Reset view puts the argument back at the origin, and the turn and the
+  zoom back to how the window opened.
+- **Every window with a view of its own has Reset view**: a number line, a
+  plot, a plane, a surface, a volume, Space, Spacetime and every declared
+  window. It sits just above the window's top-right corner, level with the
+  window's name above the top-left -- outside the window, so it covers nothing
+  in it and a drag anywhere inside is still the window's. It shows while the
+  window is pointed at, and only when there is something to put back. For most
+  windows that is a view moved from how it opened, and pressing it puts the
+  view back so. **A number line's is about its values instead**: it shows when
+  one is off the line's ends, and fits the line to them all. A number line
+  frames its values when it first appears, so this is the same act again. It
+  is chrome, a fixed size on screen like the name, drawn over everything; a
+  window too narrow for the name and the button side by side goes without.
 - **Dragging right turns the right-hand side towards you**, in every window that
   turns, like a hand on a globe.
 
@@ -848,7 +859,7 @@ bivectors in its space window beside its points, drawn by that viz. A dw that
 chose its own types in C++ would be the drift below again, one step removed.
 
 **Pointing at a dw shows its name** above it, exactly as a viz box spells it, so
-the name to write is never a guess. A viz's parts have standard names -- `mesh` (its
+the name to write is never a guess. A viz's parts have standard names -- `shape` (its
 geometry, made once, not per value), `vert` (where it goes, given the value),
 `frag` (optional; without it a viz is lit), `position`, `grab` (how near the
 pointer is) and `drag` (what the pointer is asking the value to be). A viz of
@@ -865,7 +876,7 @@ written in any one of its viz boxes: two is an error in both. The canvas's own
 wins over the built-in. Asking is a moment on the GPU, so it happens only when a
 variable is new -- nothing kept from before the edit, nothing saved.
 
-**A piece's mesh can be a model** made in a modelling program: `void mesh2() {
+**A piece's shape can be a model** made in a modelling program: `void shape2() {
 model("cupped_hands_pair.obj"); }`, the file beside the vizes sketch or beside the
 canvas. It is scaled to fit the unit sphere, like a mesh a viz lays down itself, so
 `vert` sizes it the same way. A piece a value does not want is folded away to
@@ -900,14 +911,17 @@ tried out with knobs and plots; and a knob there restyles every viz that reads i
 live, as any knob moves what reads it. A built-in viz takes these from its own
 vizes sketch, compiled in: nothing of that sketch reaches a canvas using it, so
 its names cannot clash with the canvas's, and its knobs are as the sketch saved
-them. A viz box's own functions stay its own -- they can use what only a viz has
-(`emit`, `sbPointer`), which no other box could call.
+them. A viz box's own functions stay its own. **Any box may use what a viz
+has** (`emit`, `sbPointer`): a function in an ordinary box can be called from a
+viz, so a shape two vizes share -- `emitRaindrop()` -- is written once, beside
+the outline it lays down. Outside a viz these do nothing: `emit` lays nothing
+down, the pointer is at zero.
 
 **A viz box is a box.** Its free values get knobs and windows, wherever they are
-written -- `float cylinderRadius = 0.12;` inside `mesh` is a knob, as it would be
+written -- `float cylinderRadius = 0.12;` inside `shape` is a knob, as it would be
 inside any function -- and its functions of one argument are drawn, as anywhere
 else. Dragging one of its knobs restyles the viz live, compiling nothing. Its
-standard functions (`mesh`, `vert`, `position`, `grab`, `drag`...) are not drawn:
+standard functions (`shape`, `vert`, `position`, `grab`, `drag`...) are not drawn:
 they answer the window's questions about the pointer and the camera, and have no
 meaning outside it. **A viz box can show itself**: `Tri self;` in the `Tri` viz
 is a point in a space window, drawn by the viz it sits in -- which is part of the
@@ -936,7 +950,12 @@ function on the canvas is drawn by a viz.
 - **A path**: only triangles. A line of constant screen width will want its own
   primitive.
 - **A helper written in one viz box, for another**: shared helpers go in an
-  ordinary box.
+  ordinary box -- a shape several vizes draw is a function giving its outline,
+  which each `shape` calls.
+- *(Said now:)* **many of one shape per value** -- a vector field's arrows --
+  is `const int copies = N;` and a `vert` that takes which copy it is placing.
+  The shape is laid down once; the count is fixed per viz, and a value wanting
+  fewer folds the rest away.
 - **Several dws from one window**: a window names one.
 
 ### Windows a canvas declares
@@ -1414,7 +1433,8 @@ arrive by being dropped on the app (or from the menu, for a tablet).
 - **The Escape menu has no title.** It lists recent canvases (a fact about you, not
   about a canvas, so kept with your settings; ones that are gone are left out).
   Its last button is fullscreen -- borderless, not exclusive and not always on top,
-  and remembered between runs. A press off the menu closes it, and a press the
+  and remembered between runs, as the window is when it is not fullscreen --
+  where it was, how big, and whether maximized. A press off the menu closes it, and a press the
   menu acted on belongs to the menu.
 
 ### Asking Claude

@@ -16,6 +16,7 @@
 #include "tex/tex.h"
 #include "text.h"
 #include "theme.h"
+#include "resetview.h"
 #include "windowname.h"
 
 namespace sb {
@@ -30,6 +31,13 @@ constexpr int kMaxPicture = 4096;
 
 // A view's plane as its viz is told it: value units into the window's own clip
 // space, with the pointer as a ray straight down into it.
+// Whether a view's pan or scale is not as it opened, so Reset view has
+// something to put back.
+bool ViewMoved(const ShaderView& view) {
+  const ShaderView fresh{};
+  return view.centre.x != fresh.centre.x || view.centre.y != fresh.centre.y || view.span != fresh.span;
+}
+
 VizFrame PlaneFrame(const ShaderView& view, Rectangle rect, Vector2 pointer, float zoom) {
   const float span = std::max(view.span, 1e-4f);
   const float half = span * 0.5f;
@@ -297,6 +305,11 @@ bool ShaderPanel::HandleInput(const Viewport& viewport, FontStore& fonts) {
 
   for (std::size_t i = 0; i < views_.size(); ++i) {
     const Rectangle rect = RectFor(i, viewport, fonts);
+    if (resetview::Pressed(fonts, rect, "Plane", pointer, ViewMoved(views_[i]))) {
+      views_[i].centre = ShaderView{}.centre;
+      views_[i].span = ShaderView{}.span;
+      return true;
+    }
     const bool onRim = PointOnRim(rect, pointer);
     if (!CheckCollisionPointRec(pointer, rect) && !onRim) continue;
 
@@ -443,8 +456,11 @@ void ShaderPanel::Draw(const Viewport& viewport, FontStore& fonts, VizStore& viz
     }
     DrawRectangleLinesEx(rect, std::max(1.0f, 1.0f * zoom), Fade(kCodeFg, 0.25f));
     if (carried || PointOnRim(rect, hover::Pointer())) DrawRim(rect, zoom, carried);
-    if (carried || CheckCollisionPointRec(hover::Pointer(), rect) || PointOnRim(rect, hover::Pointer())) {
+    const bool moved = ViewMoved(view);
+    if (carried || CheckCollisionPointRec(hover::Pointer(), rect) || PointOnRim(rect, hover::Pointer()) ||
+        resetview::Over(fonts, rect, "Plane", hover::Pointer(), moved)) {
       windowname::Offer(rect, "Plane");
+      if (!carried) resetview::Offer(fonts, rect, "Plane", moved);
     }
   }
 }

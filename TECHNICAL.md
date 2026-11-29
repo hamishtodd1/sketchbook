@@ -821,25 +821,26 @@ helper visible to that window's own functions.
 
 | | |
 | --- | --- |
-| `void mesh()` | lays geometry down with `emit(p, n, uv)` (or `emit(p, n)`), three to a triangle |
-| `void vert(T v, inout vec3 p, inout vec3 n)` | where a vertex goes, in the dw's space |
+| `void shape()` | lays geometry down with `emit(p, n, uv)` (or `emit(p, n)`), three to a triangle |
+| `void vert(T v, inout vec3 p, inout vec3 n)` | where a vertex goes, in the dw's space -- left out, the shape stays as it was laid down (the vertex stage simply does not call one). Optionally `int copy` second (`vertCopy`) and `vec2 uv` last (`vertUv`), read off the head's parameters |
+| `const int copies = 50;` | each value draws the piece that many times (`copies2`... for the others; `Sources::copies`, read off the line): the draw is instanced `values × copies`, and the vertex stage splits `gl_InstanceID` into the value (`sbWhich`) and the copy (`sbCopy`), which `vert` is handed. One shape, laid down once, however many are drawn |
 | `vec4 frag(T v, vec3 p, vec3 n, vec2 uv)` | optional; default is phong in a 3D dw, `sbTint` in a flat one |
-| `vec3 position(T v)` | where wires attach |
+| `vec3 position(T v)` | where wires attach; left out, the origin |
 | `float grab(T v)` | pixels from the pointer |
 | `T drag(T v)` | the value the pointer asks for |
 | `T example()` | a new value; `rand()` seeded by the variable's name, the walls in `sbLimitsMin`/`Max` |
 
-**A model piece**: a `meshN` whose whole body is `model("file.obj");`
+**A model piece**: a `shapeN` whose whole body is `model("file.obj");`
 (`vizglsl::Assemble` finds it by regex) names `Sources::model[k]`; its lines are
 blanked before the operator rewrite, which cannot read a string, and the compute
 program never calls it. `VizGpu::Build` reads the file (`obj::Load`,
 `objfile.*`, raylib-free: faces fanned, smooth normals where there are none,
 centred and scaled to the unit sphere) into a buffer the size of the model, in the
-layout `mesh` writes, so a model is not held to `kMeshCap`. The file is looked for
+layout `shape` writes, so a model is not held to `kMeshCap`. The file is looked for
 in the vizes folder, then the canvas's (`SetCanvasFolder`, set with the canvas
 path).
 
-Pieces: `mesh2`/`vert2`/`frag2`/`position2` … up to 4; a fifth is an error on its
+Pieces: `shape2`/`vert2`/`frag2`/`position2` … up to 4; a fifth is an error on its
 line. `grab` and `drag` are one per viz.
 
 Handed to every stage: `sbPointer` (pixels from the window's corner),
@@ -857,8 +858,12 @@ model lines put back) as the viz's lines, and each non-blank line of
 `shaderBody` (what runs at the top, rewritten) seeded into every `main`, with
 the box's uniforms and globals declared beside what it takes. So a knob is one
 uniform in both, and `VizGpu` sets the box's own literals as it sets imported
-ones (`EachKnob`). In the box's own shader, what only a viz has stands in as
-`vizglsl::Stubs()` (`emit` does nothing, the pointer is zero). A viz's standard
+ones (`EachKnob`). In every box's own shader, viz box or not, what a viz has
+stands in as `vizglsl::Stubs()` (`emit` does nothing, the pointer is zero), so
+an ordinary box's helper that a viz calls compiles in its own box too. The
+stand-ins declare `sbTint`, so the function-viz source does not; and the
+surface/volume camera's direction to the eye is `sbToEye()`, since the
+stand-ins' `uniform vec3 sbEye` would clash with a function of that name. A viz's standard
 functions are taken out of `spans`, so nothing feeds or shares them. The viz's
 programs are compared as `vizGlsl_` beside `glsl_`, so an edit that changes
 neither compiles nothing; `ShaderCompiled(..., viz)` reads a log from the viz's
@@ -920,7 +925,7 @@ down again when a knob has moved since, and `VizPane::Settle` counts the knobs
 among what the answers depend on. A built-in viz fetches its knobs from its own
 library's canvas (`PullImports(library->canvas)`) -- as saved.
 
-**Three programs per window**: a compute program running `mesh` and the questions
+**Three programs per window**: a compute program running `shape` and the questions
 (`sbMode` 0 mesh, 1 position and grab for every value, 2 drag one value), and a
 vertex/fragment pair for the drawing. Each stage gets the helpers and *its own*
 standard functions; the others' lines are blanked, not removed, so a line number
@@ -937,7 +942,7 @@ editing a viz. After the first run the driver's cache makes a built-in about 2 m
 
 ### On the GPU (`viz.*`)
 
-- `VizGpu`: one window compiled. `mesh` runs once per build into a buffer per
+- `VizGpu`: one window compiled. `shape` runs once per build into a buffer per
   piece (16384 vertices × 8 floats, a count in front); only the count is read
   back, once.
 - `VizValues`: one dw window's values in a buffer -- each value's tint (4 floats)
@@ -1176,6 +1181,21 @@ shown. The canvas file records each window's points.
 - **A dw's name on hover** (`windowname.h`): a dw offers its name while pointed at
   or carried, as it draws, and the app writes the last one offered after every
   window, so nothing covers it. The name is the one a viz box uses.
+- **Reset view** (`resetview.h`): drawn like the name (`windowname.h`): a
+  window offers it as it draws (`resetview::Offer`, inside its name's hover
+  test, which also counts the pointer on the button, `Over`, so reaching for it
+  keeps it up), and `App` draws the last one offered after `windowname::Draw`.
+  Each panel asks `resetview::Pressed` first in its `HandleInput` loop, before
+  the test that skips a window the pointer is not inside. A press on the button
+  would otherwise go to whatever box is under it, so `App::Update` asks
+  `resetview::PressedOnLast` (the rect drawn last frame) before the boxes and
+  hands that press straight to the panels. "Moved" is the view's fields
+  against a fresh default-constructed struct (`Plot`, `ShaderView`,
+  `SurfaceView`, `VolumeView` plus its argument, `SpaceWindow`), and reset is
+  copying those fields from one, so a changed default changes both. A number
+  line's is `OutOfSight` (a shown, known value off its ends), and its reset is
+  `Reframe`. Its height is the name tag's; `Fits` wants the name's width, 8 px
+  and its own across the window.
 - **Pointing at a name asks every window where it is.** A window reports what
   is under the pointer (`ActiveVariables`), and the text's side of the same
   question is `lightUp` in `App::Update`, which asks each panel's `MarkerFor`.
@@ -1548,7 +1568,10 @@ handles sit inside the rim's grab band and clear of the transport.
   `recent.txt` (written the moment a canvas opens or saves; missing files left
   out) and `settings.txt` (fullscreen, and the Escape menu's `loopvalues`,
   `functionvalues`, `camera` and `microphone`, each written the
-  moment it changes).
+  moment it changes; and `window x y width height maximized`, written as the
+  app closes -- maximized, the size before it is kept -- and put back at the
+  start if that spot is still on a monitor. Neither window setting is touched
+  by a capture or a size given on the command line).
 - **The Escape menu is two columns** (`ui.cpp`, `Compute`): the canvas's things
   on the left, the rest on the right, the panel as tall as the taller; one
   column, left over right, where the window is narrower than the two.
@@ -1727,7 +1750,7 @@ handles sit inside the rim's grab band and clear of the transport.
 | `types/` | a supported type: `Clifford.*`, `Color.*`, `Complex.*`, `RealFunction.*`, `RealViz.*` (number line), `RealFunctionViz.*` (plot), `examples.h` |
 | `spacedw.*` | the space and spacetime windows |
 | `colordw.*` | the colour window: picker, cube, cylinder |
-| `shaderwindow.*`, `surfacedw.*`, `volumedw.*`, `turn.h` | pictures, surfaces, volumes (and which way a volume faces). A volume's middle is its function's `vec3` argument (`VolumePanel::PointOf`/`CentreOf`; `Kind::Point` with three components, a `uniform vec3`, starting at the origin), handed to the shader as `sbMid` and `sbHubZ`; the eye moves with it, so `Pan` (a left-drag: the pointer's pixels at the middle's depth, along the eye's right and up, the other way) leaves the edges where they are. A right-drag turns it by `turn::About(look × move, 0.008 per pixel)` before its turn, `look` the window's +z or, in VR, the cube's middle (worked out from its window, out by half its edge and 2 cm) to `Session::HeadOnScreen` (`VolumePanel::SetViewer`, each frame). An argument's value is set on its one literal whatever line the box is read at (`SetComponentValues`). A pan is measured from where it began (`panFrom_`, `panMoved_`), and the middle is read from the literal, not the variable: the variable's numbers are traced back from the GPU a frame late, and a pan stepped from them was dragged back and jumped about. The sphere is three great circles of 8% of the half-width; the Recentre button shows within 7 px of a projected edge and lingers 1.5 s. `volpan:dx,dy` in `--dev-keys` pans the first one |
+| `shaderwindow.*`, `surfacedw.*`, `volumedw.*`, `turn.h` | pictures, surfaces, volumes (and which way a volume faces). A volume's middle is its function's `vec3` argument (`VolumePanel::PointOf`/`CentreOf`; `Kind::Point` with three components, a `uniform vec3`, starting at the origin), handed to the shader as `sbMid` and `sbHubZ`; the eye moves with it, so `Pan` (a left-drag: the pointer's pixels at the middle's depth, along the eye's right and up, the other way) leaves the edges where they are. A right-drag turns it by `turn::About(look × move, 0.008 per pixel)` before its turn, `look` the window's +z or, in VR, the cube's middle (worked out from its window, out by half its edge and 2 cm) to `Session::HeadOnScreen` (`VolumePanel::SetViewer`, each frame). An argument's value is set on its one literal whatever line the box is read at (`SetComponentValues`). A pan is measured from where it began (`panFrom_`, `panMoved_`), and the middle is read from the literal, not the variable: the variable's numbers are traced back from the GPU a frame late, and a pan stepped from them was dragged back and jumped about. The sphere is three great circles of 8% of the half-width. `volpan:dx,dy` in `--dev-keys` pans the first one |
 | `media.*`, `video.*` | pictures and video as windows; the ffmpeg pipe |
 | `glslops.*` | the operator rewrite and the built-in overloads |
 | `compiler.*` | reading a driver's log |
