@@ -182,11 +182,14 @@ block 2421.62 538.138 20 0 0 0 0 0 0 42
 > // A function of space is a cloud, looked through: thick where there is a lot
 > // of it, clear where there is none, accumulated front to back so what is
 > // nearer hides what is behind. sbClip is where the ray is inside the cube.
+> // The sphere marking the argument, while it shows, is the colour the cloud
+> // has at its middle, over the cloud like the rest of the marker.
 > vec4 frag(vec2 film) {
 >   vec3 o, d;
 >   sbVolumeCamera(film, o, d);
 >   vec2 span = sbClip(o, d);
 >   if (span.y <= span.x) return vec4(0.0);
+>   if (sbMarkerHit(o, d) >= 0.0) return vec4(sbColourOf(value(sbHub())), 1.0);
 >   float step = (span.y - span.x) / 96.0;
 >   vec4 acc = vec4(0.0);
 >   for (int i = 0; i < 96; ++i) {
@@ -207,12 +210,13 @@ block 2421.62 538.138 20 0 0 0 0 0 0 42
 end
 block 2383.18 1614.41 20 0 0 0 0 0 0 43
 > Viz(R3ToC, "Volume");
-> // The same cloud, coloured by argument and thickened by size.
+> // The same cloud, coloured by argument and thickened by size; the same sphere.
 > vec4 frag(vec2 film) {
 >   vec3 o, d;
 >   sbVolumeCamera(film, o, d);
 >   vec2 span = sbClip(o, d);
 >   if (span.y <= span.x) return vec4(0.0);
+>   if (sbMarkerHit(o, d) >= 0.0) return vec4(sbColourOf(value(sbHub())), 1.0);
 >   float step = (span.y - span.x) / 96.0;
 >   vec4 acc = vec4(0.0);
 >   for (int i = 0; i < 96; ++i) {

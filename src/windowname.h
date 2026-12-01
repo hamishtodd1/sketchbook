@@ -46,6 +46,13 @@ inline float TagHeight(FontStore& fonts) {
   return text::LineHeight(fonts, Face::MainRegular, kEm) + kPadY * 2.0f;
 }
 
+// Something sitting above a window like the name -- Reset view, a colour
+// window's dropdown -- together with the strip between it and the window, so
+// the pointer going up to it never leaves both.
+inline Rectangle Reach(Rectangle above, Rectangle window) {
+  return {above.x, above.y, above.width, window.y - above.y};
+}
+
 // Written just above the window's top-left corner, clear of its rim, at a fixed
 // size on screen like every other piece of chrome. Then forgotten: it is
 // offered again next frame if the window is still being pointed at.

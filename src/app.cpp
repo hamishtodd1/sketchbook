@@ -608,6 +608,7 @@ void App::RemoveBlock(CodeBlock* block) {
   surfaces_.Forget(block);
   volumes_.Forget(block);
   spaces_.Forget(block);
+  vizes_.Forget(block);
   block->ReleaseGpu();
   codeBlocks_.erase(std::remove_if(codeBlocks_.begin(), codeBlocks_.end(),
                                    [block](const std::unique_ptr<CodeBlock>& candidate) {
@@ -2812,6 +2813,16 @@ void App::Update() {
   DevKeysStep();
   if (chats_.TakeChanged()) ScheduleAutosave();
   if (std::string canvas; chats_.TakeCanvasRewind(&canvas)) RestoreCanvas(canvas);
+  // What the canvas says about how things are drawn. Rebuilt every frame: a
+  // viz is not registered, it is written down somewhere and therefore true, and
+  // the boxes saying so are edited like any others. Nothing else has to be
+  // rebuilt when it changes -- a viz box owns its own shaders, and a window
+  // asking for one simply gets the new one. First, before anything this frame
+  // reads it: it points into the boxes, and a box deleted, an undo step or a
+  // canvas opened since the last frame has taken boxes away. (The algebra it
+  // is given is last frame's; a change of algebra reloads the built-in vizes a
+  // frame after ShareAcrossCanvas sees it, as it always did.)
+  vizes_.Sync(codeBlocks_, canvas_.signature);
   // What each function being read is fed with, before the boxes are polled --
   // polling is where a box puts its spread through its function.
   FeedFunctions();
@@ -2832,13 +2843,6 @@ void App::Update() {
   // A box that has just gained (or lost) number lines is a different size than
   // it was a frame ago, so this is the moment to check nobody is sitting on
   // anybody. Only on the change: it is far too much work to do every frame.
-  // What the canvas says about how things are drawn. Rebuilt every frame: a
-  // viz is not registered, it is written down somewhere and therefore true, and
-  // the boxes saying so are edited like any others. Nothing else has to be
-  // rebuilt when it changes -- a viz box owns its own shaders, and a window
-  // asking for one simply gets the new one.
-  vizes_.Sync(codeBlocks_, canvas_.signature);
-
   bool shapesChanged = numberlines_.Sync(codeBlocks_);
   shapesChanged = plots_.Sync(codeBlocks_) || shapesChanged;
   shapesChanged = shaders_.Sync(codeBlocks_) || shapesChanged;
@@ -3857,6 +3861,7 @@ bool App::ReadCanvas(std::istream& file, const std::string& path, bool restoring
   surfaces_.Clear();
   volumes_.Clear();
   spaces_.Clear();
+  vizes_.Clear();
   // Every picture's texture and every video's decoder, by hand and while the
   // graphics context is still here.
   media_.Clear();

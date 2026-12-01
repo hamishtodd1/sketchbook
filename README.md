@@ -52,7 +52,7 @@ it, then use the arrow keys.
 | Press a number line off its markers | Make a new variable there |
 | Right-drag a number line | Scroll that axis |
 | Right-drag, or two-finger drag, a 3D window | Turn it |
-| Left-drag inside a volume | Pan the cloud within its cube: its `vec3` argument is the cube's middle, and moves; a small sphere marks it while you pan, or point at the argument there or in the box |
+| Left-drag inside a volume | Pan the cloud within its cube: its `vec3` argument is the cube's middle, and moves; a sphere filled with the cloud's colour there marks it while you point at the volume, pan, or point at the argument in the box |
 | Hover a window once you have panned, zoomed or turned it | Reset view, above its top-right corner: the view back as it opened (a volume's argument too) |
 | Hover a number line with a value off its ends | Reset view, above its top-right corner: fits the line to everything on it |
 | Drag across a box's text | Highlight it |

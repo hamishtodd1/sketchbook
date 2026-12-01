@@ -281,7 +281,11 @@ class VizStore {
   void SetExampleFrames(std::function<VizFrame(const std::string& dw)> frames) {
     exampleFrames_ = std::move(frames);
   }
+  // Every pointer into the canvas's boxes dropped -- all of them, or one box's
+  // -- before the boxes go. Sync puts them back, but later in the frame than
+  // they are first read (App::FeedFunctions).
   void Clear();
+  void Forget(const CodeBlock* block);
   // The built-in boxes' programs, and the one empty vertex array every viz
   // draws through. A destructor cannot free what is on the GPU.
   void ReleaseGpu();

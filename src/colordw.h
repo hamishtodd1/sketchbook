@@ -2,7 +2,8 @@
 //
 // A `Color` is three numbers, and there is more than one good way to lay three
 // numbers out when they are a colour -- so the window has three, and a little
-// dropdown beside it, shown while the pointer is on the window, to choose:
+// dropdown just above its top-right corner, shown while the pointer is on the
+// window, to choose:
 //
 //   **picker** -- a hue ring with a triangle inside it whose corners are black,
 //     white, and the colour on the ring the triangle points at. What drawing

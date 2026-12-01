@@ -26,7 +26,6 @@ constexpr Color kColorCardEdge = {70, 70, 72, 255};
 // The dropdown: chrome, so a fixed size on screen at any zoom.
 constexpr float kMenuWidth = 136.0f;
 constexpr float kMenuRow = 26.0f;
-constexpr float kMenuGap = 8.0f;
 constexpr float kMenuEm = 15.0f;
 const char* const kShapeNames[] = {"Picker", "RGB cube", "HSV cylinder"};
 
@@ -364,8 +363,11 @@ Rectangle ColorPanel::DockedBounds(const CodeBlock* block, const Viewport& viewp
   return {0.0f, 0.0f, 0.0f, 0.0f};
 }
 
+// Just above the window's top-right corner, level with its name above the
+// top-left (windowname.h): where every other window has its Reset view.
 Rectangle ColorPanel::MenuRect(Rectangle window) const {
-  return {window.x + window.width + kMenuGap, window.y, kMenuWidth, kMenuRow};
+  return {window.x + window.width - kMenuWidth, window.y - windowname::kAbove - kMenuRow, kMenuWidth,
+          kMenuRow};
 }
 
 std::string ColorPanel::Focus(const ColorView& view) const {
@@ -604,7 +606,7 @@ bool ColorPanel::HandleMenu(Rectangle window, std::size_t index) {
   // It is only there to be pressed while it shows: while the pointer is on the
   // window or on the menu itself.
   const bool shows = open || CheckCollisionPointRec(pointer, window) ||
-                     CheckCollisionPointRec(pointer, head);
+                     CheckCollisionPointRec(pointer, windowname::Reach(head, window));
   if (!shows) return false;
   const bool overMenu = CheckCollisionPointRec(pointer, head) ||
                         (open && CheckCollisionPointRec(pointer, list));
@@ -936,7 +938,8 @@ void ColorPanel::Draw(const Viewport& viewport, FontStore& fonts, VizStore& vize
     EndScissorMode();
 
     if (carried || PointOnRim(rect, pointer)) DrawRim(rect, zoom, carried);
-    if (carried || CheckCollisionPointRec(pointer, rect) || PointOnRim(rect, pointer)) {
+    if (carried || CheckCollisionPointRec(pointer, rect) || PointOnRim(rect, pointer) ||
+        CheckCollisionPointRec(pointer, windowname::Reach(MenuRect(rect), rect))) {
       windowname::Offer(rect, DwName(view.shape));
     }
   }
@@ -950,7 +953,7 @@ void ColorPanel::DrawChrome(const Viewport& viewport, FontStore& fonts) const {
     const Rectangle rect = RectFor(i, viewport, fonts);
     const bool      shows = menuOpen_ == static_cast<int>(i) ||
                        CheckCollisionPointRec(pointer, rect) ||
-                       CheckCollisionPointRec(pointer, MenuRect(rect));
+                       CheckCollisionPointRec(pointer, windowname::Reach(MenuRect(rect), rect));
     if (shows) DrawMenu(rect, i, fonts);
   }
 }

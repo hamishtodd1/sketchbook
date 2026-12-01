@@ -560,6 +560,7 @@ std::string ShaderPrologue(const std::vector<Variable>& variables,
       "uniform vec3 sbCamUp;\n"
       "uniform vec3 sbCamAhead;\n"
       "uniform float sbHubZ;\n"     // a volume's cube's middle, how deep (its x and y are sbMid)
+      "uniform float sbMarker;\n"   // the radius of the sphere marking that middle; 0 while hidden
       "uniform float sbLift;\n"     // how far a surface is allowed to rise
       "uniform float sbPixel;\n"    // one pixel, in value units, when a grab is asked
       "uniform vec2 sbAt;\n"        // where the pointer is, when a grab is asked

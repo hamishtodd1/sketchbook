@@ -116,7 +116,7 @@ std::vector<std::pair<Vector2, Vector2>> Edges(const VolumeView& view, Vector3 h
 
 
 // The marker's size, as a fraction of the cube's half-width.
-constexpr float kSphere = 0.08f;
+constexpr float kSphere = 0.16f;
 
 }  // namespace
 
@@ -146,15 +146,8 @@ Vector3 VolumePanel::CentreOf(const VolumeView& view) const {
   return {view.centre.x, view.centre.y, 0.0f};
 }
 
-// The marker sits at the cube's middle, which is the window's middle.
-bool VolumePanel::SphereHovered(std::size_t index, Rectangle rect, float zoom) const {
-  const VolumeView& view = views_[index];
-  if (PointOf(view) == nullptr) return false;
-  const Vector2 at = hover::Pointer();
-  if (!CheckCollisionPointRec(at, rect)) return false;
-  // Its radius on screen, as seen from the eye at the middle's distance.
-  const float reach = std::max(kSphere / (view.distance * kWide) * rect.width * 0.5f, 6.0f * zoom);
-  return std::hypot(at.x - (rect.x + rect.width * 0.5f), at.y - (rect.y + rect.height * 0.5f)) <= reach;
+bool VolumePanel::Pointed(std::size_t index, Rectangle rect) const {
+  return PointOf(views_[index]) != nullptr && CheckCollisionPointRec(hover::Pointer(), rect);
 }
 
 void VolumePanel::Pan(std::size_t index, Vector2 delta, const Viewport& viewport, FontStore& fonts) {
@@ -216,7 +209,7 @@ void VolumePanel::ActiveVariables(const Viewport& viewport, FontStore& fonts,
     if (point == nullptr) continue;
     const Rectangle rect = RectFor(i, viewport, fonts);
     const bool      held = panning_ && panView_ == i;
-    if (!held && !SphereHovered(i, rect, viewport.Zoom())) continue;
+    if (!held && !Pointed(i, rect)) continue;
     ActiveValue value{view.block, point->name, {rect.x + rect.width * 0.5f, rect.y + rect.height * 0.5f},
                       /*wired=*/false, held};
     const mathprogram::Function& fn =
@@ -481,19 +474,22 @@ void VolumePanel::Draw(const Viewport& viewport, FontStore& fonts) const {
     const float right[3] = {eye.rt.x * kWide, eye.rt.y * kWide, eye.rt.z * kWide};
     const float up[3] = {eye.up.x * kWide, eye.up.y * kWide, eye.up.z * kWide};
     const float ahead[3] = {eye.fwd.x, eye.fwd.y, eye.fwd.z};
-    view.block->DrawVolumeInto(rect, hub, view.span, at, right, up, ahead);
+    // The argument's sphere: lit while the window is pointed at, the argument
+    // is pointed at in the box, or the cloud is panned.
+    const mathprogram::Variable* point = PointOf(view);
+    bool lit = point != nullptr && ((panning_ && panView_ == i) || Pointed(i, rect));
+    for (const ActiveValue& value : lit_) {
+      lit = lit || (point != nullptr && value.block == view.block && value.name == point->name);
+    }
+    view.block->DrawVolumeInto(rect, hub, view.span, at, right, up, ahead, lit ? kSphere * half : 0.0f);
     BeginScissorMode(static_cast<int>(rect.x), static_cast<int>(rect.y),
                      static_cast<int>(rect.width), static_cast<int>(rect.height));
     const float thickness = std::max(1.0f, 1.1f * zoom);
     for (const auto& [a, b] : Edges(view, centre, rect)) DrawLineEx(a, b, thickness, Fade(BLACK, 0.5f));
 
-    // The argument, as a small wireframe sphere at the middle: three great
-    // circles, in the function's own planes, so it turns with the cube.
-    if (const mathprogram::Variable* point = PointOf(view); point != nullptr) {
-      bool lit = (panning_ && panView_ == i) || SphereHovered(i, rect, zoom);
-      for (const ActiveValue& value : lit_) {
-        lit = lit || (value.block == view.block && value.name == point->name);
-      }
+    // Its outline, in the variable's colour: three great circles, in the
+    // function's own planes, so it turns with the cube. The viz fills it.
+    if (point != nullptr) {
       if (lit) {
         const Color  tint = view.block->VariableColor(point->name);
         const float  r = kSphere * half;
@@ -560,7 +556,7 @@ void VolumePanel::DrawSolid(std::size_t index, Rectangle rect, const float origi
   const float   hub[3] = {centre.x, centre.y, centre.z};
   const float   at[3] = {centre.x + origin[0] * half, centre.y + origin[1] * half,
                          centre.z + origin[2] * half};
-  view.block->DrawVolumeInto(rect, hub, view.span, at, right, up, ahead);
+  view.block->DrawVolumeInto(rect, hub, view.span, at, right, up, ahead, 0.0f);
 }
 
 // ------------------------------------------------------------------ selection

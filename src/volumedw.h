@@ -110,9 +110,11 @@ class VolumePanel : public Flanking, public Resizable {
   void DrawSolid(std::size_t index, Rectangle rect, const float origin[3], const float right[3],
                  const float up[3], const float ahead[3]) const;
 
-  // **The argument is the cube's middle**: panning the cloud moves it. A small
-  // wireframe sphere marks it while it is pointed at -- there or in the box --
-  // or panned. Lit from the box; lighting the box.
+  // **The argument is the cube's middle**: panning the cloud moves it. A sphere
+  // marks it while the window is pointed at, the argument is pointed at in the
+  // box, or the cloud is panned: filled by the viz with the colour the function
+  // has there, outlined here in the variable's. Lit from the box; lighting the
+  // box.
   void SetLit(std::vector<ActiveValue> lit) { lit_ = std::move(lit); }
   void ActiveVariables(const Viewport& viewport, FontStore& fonts,
                        std::vector<ActiveValue>* out) const;
@@ -178,8 +180,9 @@ class VolumePanel : public Flanking, public Resizable {
   // Whether its argument, turn or zoom is not as it opened, so Reset view has
   // something to put back.
   bool ViewMoved(const VolumeView& view) const;
-  // Where the marker is pointed at, and the button that puts it all back.
-  bool SphereHovered(std::size_t index, Rectangle rect, float zoom) const;
+  // Whether the window is pointed at, which is pointing at its argument: a
+  // left-drag anywhere in it pans the cloud. And the button that puts it all back.
+  bool Pointed(std::size_t index, Rectangle rect) const;
   void Recentre(std::size_t index);
   // The cube's middle moved by a pointer's `delta`, in the plane facing the eye.
   void Pan(std::size_t index, Vector2 delta, const Viewport& viewport, FontStore& fonts);

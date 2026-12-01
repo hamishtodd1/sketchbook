@@ -756,6 +756,11 @@ void VizStore::Clear() {
   samplers_.clear();
 }
 
+void VizStore::Forget(const CodeBlock* block) {
+  std::erase_if(local_, [block](const auto& entry) { return entry.second == block; });
+  std::erase_if(samplers_, [block](const auto& entry) { return entry.second == block; });
+}
+
 void VizStore::ReleaseGpu() {
   for (const std::unique_ptr<Library>& library : libraries_) {
     for (const std::unique_ptr<CodeBlock>& block : library->blocks) block->ReleaseGpu();

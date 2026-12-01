@@ -613,10 +613,13 @@ conjugate.
   as the pointer moved, so the side facing you follows the pointer. **The left
   pans the cloud** within the cube, in the plane you are looking at. The cube stays
   put -- it says which way the cloud faces, not where it is -- and what moves
-  is the function's argument, the cube's middle. **A small wireframe sphere
-  marks that middle** while the argument is pointed at (there or in the box) or
-  the cloud is being panned; the wheel zooms about it, so zooming never moves
-  it. Its Reset view puts the argument back at the origin, and the turn and the
+  is the function's argument, the cube's middle. **A sphere marks that
+  middle** while the window is pointed at -- a left-drag anywhere in it moves
+  the argument, so pointing at the window is pointing at the argument -- or the
+  argument is pointed at in the box, or the cloud is being panned. It is filled
+  with the colour the cloud has at its middle, over the cloud, and outlined in
+  the variable's colour; its radius 16% of the cube's half-width. The wheel
+  zooms about it, so zooming never moves it. Its Reset view puts the argument back at the origin, and the turn and the
   zoom back to how the window opened.
 - **Every window with a view of its own has Reset view**: a number line, a
   plot, a plane, a surface, a volume, Space, Spacetime and every declared
@@ -805,8 +808,9 @@ things stored the same way.) The price is that the driver's messages say vec3.
 **Its knob is its three numbers.** There is no reading as mathematics for a
 colour yet, by decision.
 
-**Its window has three views**, chosen from a dropdown beside it (where later
-choices about the window will go too):
+**Its window has three views**, chosen from a dropdown just above its top-right
+corner, where other windows have Reset view (and where later choices about the
+window will go too):
 
 - **Picker** -- a hue ring, and inside it a triangle whose corners are black,
   white and the hue it points at, as drawing programs have long done. Every colour

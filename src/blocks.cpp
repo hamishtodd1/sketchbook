@@ -973,12 +973,13 @@ void CodeBlock::DrawSurfaceInto(Rectangle rect, Vector2 centre, float span,
 
 void CodeBlock::DrawVolumeInto(Rectangle rect, const float centre[3], float span,
                                const float eye[3], const float right[3], const float up[3],
-                               const float ahead[3]) const {
+                               const float ahead[3], float marker) const {
   if (camAtLoc_ >= 0) SetShaderValue(shader_, camAtLoc_, eye, SHADER_UNIFORM_VEC3);
   if (camRightLoc_ >= 0) SetShaderValue(shader_, camRightLoc_, right, SHADER_UNIFORM_VEC3);
   if (camUpLoc_ >= 0) SetShaderValue(shader_, camUpLoc_, up, SHADER_UNIFORM_VEC3);
   if (camAheadLoc_ >= 0) SetShaderValue(shader_, camAheadLoc_, ahead, SHADER_UNIFORM_VEC3);
   if (hubZLoc_ >= 0) SetShaderValue(shader_, hubZLoc_, &centre[2], SHADER_UNIFORM_FLOAT);
+  if (markerLoc_ >= 0) SetShaderValue(shader_, markerLoc_, &marker, SHADER_UNIFORM_FLOAT);
   DrawFunctionInto(rect, VolumeFunction(), 4, {centre[0], centre[1]}, span, {0.0f, 0.0f, 0.0f});
 }
 
@@ -3264,6 +3265,7 @@ void CodeBlock::CompileShader() {
     camUpLoc_ = GetShaderLocation(shader_, "sbCamUp");
     camAheadLoc_ = GetShaderLocation(shader_, "sbCamAhead");
     hubZLoc_ = GetShaderLocation(shader_, "sbHubZ");
+    markerLoc_ = GetShaderLocation(shader_, "sbMarker");
     liftLoc_ = GetShaderLocation(shader_, "sbLift");
     atLoc_ = GetShaderLocation(shader_, "sbAt");
     pixelLoc_ = GetShaderLocation(shader_, "sbPixel");

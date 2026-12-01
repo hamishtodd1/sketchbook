@@ -472,6 +472,7 @@ std::string FunctionUniforms() {
          "uniform vec3 sbCamUp;\n"
          "uniform vec3 sbCamAhead;\n"
          "uniform float sbHubZ;\n"
+         "uniform float sbMarker;\n"
          "uniform float sbLift;\n"
          "uniform float sbPixel;\n"
          "uniform vec2 sbAt;\n";
@@ -610,6 +611,15 @@ std::string FunctionHelpers(bool paintReal, bool paintColour, bool paintComplex,
     // and the rays through the film's right edge, top edge and middle.
     out +=
         "vec3 sbHub() { vec2 mid = sbMid(); return vec3(mid.x, mid.y, sbHubZ); }\n"
+        "float sbMarkerHit(vec3 o, vec3 d) {\n"
+        "  if (sbMarker <= 0.0) return -1.0;\n"
+        "  vec3 oc = o - sbHub();\n"
+        "  float b = dot(oc, d);\n"
+        "  float h = b * b - dot(oc, oc) + sbMarker * sbMarker;\n"
+        "  if (h < 0.0) return -1.0;\n"
+        "  float t = -b - sqrt(h);\n"
+        "  return t < 0.0 ? -1.0 : t;\n"
+        "}\n"
         "void sbVolumeCamera(vec2 film, out vec3 o, out vec3 d) {\n"
         "  o = sbCamAt;\n"
         "  d = normalize(film.x * sbCamRight + film.y * sbCamUp + sbCamAhead);\n"

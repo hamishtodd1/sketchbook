@@ -39,12 +39,14 @@ inline bool Fits(FontStore& fonts, Rectangle rect, const char* name) {
 // Whether the pointer is on it -- which keeps it, and the window's name, up
 // once the pointer has left the window to reach it.
 inline bool Over(FontStore& fonts, Rectangle rect, const char* name, Vector2 pointer, bool moved) {
-  return moved && Fits(fonts, rect, name) && CheckCollisionPointRec(pointer, Button(fonts, rect));
+  return moved && Fits(fonts, rect, name) &&
+         CheckCollisionPointRec(pointer, windowname::Reach(Button(fonts, rect), rect));
 }
 
 // Whether it was pressed this frame.
 inline bool Pressed(FontStore& fonts, Rectangle rect, const char* name, Vector2 pointer, bool moved) {
-  return IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && Over(fonts, rect, name, pointer, moved);
+  return IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && moved && Fits(fonts, rect, name) &&
+         CheckCollisionPointRec(pointer, Button(fonts, rect));
 }
 
 struct Pending {

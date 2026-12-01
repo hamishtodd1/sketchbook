@@ -91,6 +91,6 @@ ref 2 raindrop:s
 axis 1 0 0 0 4 3 1 0
 ref 3 vert:tilt
 axis 1 0 0 0 4 2 1 0
-space 2 0 1076.28 807.206 5 1.09 -0.25 16 1 1 1.6 LieCircleGeometry 0.121832 0.158803 2
+space 2 0 1076.28 807.206 5 1.09 -0.25 16 1 1 1.6 LieCircleGeometry 0.429666 0.382172 2.02805
 point 5 a
 point 5 B
