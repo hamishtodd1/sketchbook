@@ -357,6 +357,8 @@ class App {
   // written and to its own windows. Returns true if it drew one, in which case
   // the box must not also draw its plain wire.
   bool DrawWiring(const ActiveValue& active);
+  bool SampleEnd(const CodeBlock* block, int sample, bool output, Vector2* at);
+  void SampleWires(CodeBlock* block, std::vector<ActiveValue>* out);
   // Whether there is a machine worth drawing for this value: it is made out of
   // other values, and at least one of them is on screen somewhere.
   bool CanWire(const ActiveValue& active);
@@ -634,6 +636,7 @@ class App {
     // Pulled by a finger rather than the mouse, and which one.
     bool         byFinger = false;
     unsigned int finger = 0;
+    bool         spread = false;   // a fed function's whole spread, not one value
   };
   Pull pull_;
   // The viz under a point, as a pull that has not started yet. Shared by the

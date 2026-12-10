@@ -84,6 +84,13 @@ class ShaderPanel : public Flanking, public Resizable {
   // written inside the function.
   void ActiveVariables(const Viewport& viewport, FontStore& fonts,
                        std::vector<ActiveValue>* out) const;
+  // A path's samples, the corners of its polyline (the viz draws them): where
+  // one is on screen, and which is under a point -- so pointing at one pairs it
+  // with its input on the number line, as every fed function's ends are paired.
+  bool SampleMarker(const CodeBlock* block, int sample, bool output, const Viewport& viewport,
+                    FontStore& fonts, Vector2* out) const;
+  bool SampleUnder(Vector2 point, const Viewport& viewport, FontStore& fonts,
+                   const CodeBlock** block, int* sample) const;
 
   bool Dragging() const { return dragging_ || pointDragging_; }
   // True while a window is actually being carried, which is what brings up the
@@ -135,6 +142,10 @@ class ShaderPanel : public Flanking, public Resizable {
   const mathprogram::Variable* PointOf(const ShaderView& view) const;
   // Where a point of a view's plane is on screen.
   static Vector2 ScreenOf(const ShaderView& view, Rectangle rect, const float* at);
+  // The samples a view's path has on screen: whether it shows a fed path, and
+  // where sample `k` is.
+  static bool ShowsFedPath(const ShaderView& view);
+  static bool PathSampleAt(const ShaderView& view, Rectangle rect, int k, Vector2* out);
 
   std::vector<ShaderView>       views_;
   Remembered<ShaderView> gone_;   // taken away for now (remembered.h)

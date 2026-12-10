@@ -427,7 +427,7 @@ std::vector<std::string> FunctionWindows(const std::string& type) {
   if (type == "RToR") return {"Plot", "Numberline"};
   if (type == "R2ToR") return {"Surface"};
   if (type == "R2ToR3" || type == "R2ToC" || type == "CToR" || type == "CToR3" ||
-      type == "CToC") {
+      type == "CToC" || type == "RToR2") {
     return {"Plane"};
   }
   if (type == "R3ToR" || type == "R3ToC") return {"Volume"};
@@ -473,6 +473,8 @@ std::string FunctionUniforms() {
          "uniform vec3 sbCamAhead;\n"
          "uniform float sbHubZ;\n"
          "uniform float sbMarker;\n"
+         "uniform int sbSamples;\n"
+         "uniform int sbSampleMarks;\n"
          "uniform float sbLift;\n"
          "uniform float sbPixel;\n"
          "uniform vec2 sbAt;\n";

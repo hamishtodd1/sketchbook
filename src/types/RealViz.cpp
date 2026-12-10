@@ -538,6 +538,25 @@ bool NumberlinePanel::Sync(const Blocks& blocks) {
     }
     if (present) continue;
 
+    // A path's spread is the values its argument takes, so it goes on the line
+    // that argument's knob is on -- until it is pulled out (BeginPullOutSpread).
+    if (const int fed = block->FedFunction(); fed >= 0) {
+      const mathprogram::Function& fn = block->Functions()[static_cast<std::size_t>(fed)];
+      if (fn.IsPath()) {
+        const std::string argument = fn.name + ":" + fn.parameter;
+        NumberLine*       host = nullptr;
+        for (NumberLine& line : lines_) {
+          for (const NumberlineRef& ref : line.refs) {
+            if (ref.block == block.get() && ref.name == argument) host = &line;
+          }
+        }
+        if (host != nullptr) {
+          host->samples.push_back(block.get());
+          continue;
+        }
+      }
+    }
+
     // A row of its own, exactly as a function's field gets one. The box's own
     // values are read against a scale framed around them, and a function's
     // domain is not one of those values -- it is where the function is being
@@ -646,6 +665,58 @@ bool NumberlinePanel::BeginPullOut(CodeBlock* block, const std::string& name, Ve
   // Carried from its middle, so it arrives under the pointer rather than
   // hanging off one corner of it -- and from here it is an ordinary carried
   // row, dropped by the same code that drops any other.
+  dragLine_ = lines_.size() - 1;
+  dragGrab_ = {kFloatWidth * zoom * 0.5f, kRowHeight * zoom * 0.5f};
+  dragScreenPos_ = {pointer.x - dragGrab_.x, pointer.y - dragGrab_.y};
+  lines_.back().worldPos = viewport.ToWorld(dragScreenPos_);
+  drag_ = Drag::Move;
+  dragMoved_ = true;
+  return true;
+}
+
+bool NumberlinePanel::SpreadUnder(Vector2 point, const Viewport& viewport, FontStore& fonts,
+                                  CodeBlock** block, Rectangle* row) const {
+  const CodeBlock* found = nullptr;
+  if (!SampleUnder(point, viewport, fonts, &found, nullptr) || found == nullptr) return false;
+  for (std::size_t i = 0; i < lines_.size(); ++i) {
+    if (!Shown(lines_[i])) continue;
+    const Rectangle rect = RectFor(i, viewport, fonts);
+    if (!CheckCollisionPointRec(point, rect)) continue;
+    *block = const_cast<CodeBlock*>(found);
+    *row = rect;
+    return true;
+  }
+  return false;
+}
+
+bool NumberlinePanel::BeginPullOutSpread(CodeBlock* block, Vector2 pointer, const Viewport& viewport) {
+  if (block == nullptr || drag_ != Drag::None) return false;
+  bool found = false;
+  for (NumberLine& line : lines_) {
+    const std::size_t before = line.samples.size();
+    line.samples.erase(std::remove(line.samples.begin(), line.samples.end(), block),
+                       line.samples.end());
+    found = found || line.samples.size() != before;
+  }
+  if (!found) return false;
+  lines_.erase(std::remove_if(lines_.begin(), lines_.end(),
+                              [](const NumberLine& line) {
+                                return line.refs.empty() && line.fields.empty() &&
+                                       line.samples.empty();
+                              }),
+               lines_.end());
+
+  // The whole spread, on a line of its own, framed around it once it is drawn.
+  const float zoom = viewport.Zoom();
+  NumberLine  line;
+  line.samples.push_back(block);
+  line.dock = block;
+  line.docked = false;
+  line.centre = 0.0f;
+  line.span = 4.0f;
+  line.framed = false;
+  lines_.push_back(line);
+
   dragLine_ = lines_.size() - 1;
   dragGrab_ = {kFloatWidth * zoom * 0.5f, kRowHeight * zoom * 0.5f};
   dragScreenPos_ = {pointer.x - dragGrab_.x, pointer.y - dragGrab_.y};

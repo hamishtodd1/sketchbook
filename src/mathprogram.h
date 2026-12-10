@@ -127,9 +127,14 @@ struct Function {
   // A function of two variables is a picture: one pixel per input. Whether the
   // plane it is over is R2 or C changes only how the answer is coloured.
   bool IsPicture() const {
-    return (in == Space::R2 || in == Space::C) &&
-           (out == Space::R1 || out == Space::R3 || out == Space::C);
+    return ((in == Space::R2 || in == Space::C) &&
+            (out == Space::R1 || out == Space::R3 || out == Space::C)) ||
+           IsPath();
   }
+  // **A path is drawn on the plane too**: a real in and a point of the plane
+  // out, so the plane it is drawn on is the answer's, not the question's. Its
+  // viz samples it from 0 to 1 and joins the points.
+  bool IsPath() const { return in == Space::R1 && out == Space::R2; }
   // **And a real-valued one is a surface.** A colour has nowhere to go but the
   // pixel it is at; a *number* has a third direction available, and using it is
   // the difference between a picture of a landscape and the landscape. So this
@@ -314,6 +319,10 @@ struct Canvas {
   // running that box. Another box mentioning one gets told why it is missing,
   // rather than only that it is.
   std::vector<std::pair<std::string, const Program*>> unshared;
+  // Of those, the definitions that come back round to themselves through other
+  // boxes' -- `p = q + 1` in one, `q = p` in another. Said so, rather than that
+  // they can change.
+  std::vector<std::string>    circular;
   // **Colour is handed out across the canvas**, not box by box: every name, in
   // the order the boxes are in and then the order each declares them. A name
   // means one thing on a canvas, so it gets one colour on it -- and two things
@@ -467,6 +476,9 @@ class Program {
   // Anything that grows with use needs a bound, and this is a spread of dots on
   // a window: past a couple of hundred they are a smear rather than a set.
   static constexpr int kMaxSamples = 256;
+  // How many samples a path is fed with, evenly from 0 to 1. Its polyline joins
+  // exactly these, so the viz is told the same number (`sbSamples`).
+  static constexpr int kPathSamples = 24;
   static constexpr int kMaxStride = 16;
   // In the order `sbIndex` picks them.
   const std::vector<std::string>& functionNames() const { return functionNames_; }
@@ -605,11 +617,14 @@ class Program {
   // Whether each type in `passTypes_` can be drawn, which decides its passes.
   std::string                 DrawnKey(const Canvas& canvas) const;
   std::string WriteImports(const std::vector<const SharedValue*>& values,
-                           const std::vector<const SharedFunction*>& functions, std::string* seed);
+                           const std::vector<const SharedFunction*>& functions, std::string* seed,
+                           const std::vector<const SharedValue*>& own = {});
   std::string                 importedSource_;
   std::vector<std::string>    importedNames_;
-  // Names this box mentions that are derived values in another box.
+  // Names this box mentions that are computations in another box, and which of
+  // them are definitions that come back round to themselves.
   std::vector<std::string>    derivedElsewhere_;
+  std::vector<std::string>    circularElsewhere_;
 };
 
 }  // namespace sb::mathprogram

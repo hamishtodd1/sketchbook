@@ -1,5 +1,5 @@
 sketchbook 3
-view 421.793 306.645 0.507626
+view -1429.96 74.1904 0.507626
 aspect 1.5
 block -230.63 307.507 26 0 0 0 0 0 0 55
 > DisplayWindow("LieCircleGeometry", 2, vec3(0.97, 0.95, 0.90), vec3(0.80, 0.85, 0.92));
@@ -90,7 +90,8 @@ ref 2 raindrop:a
 ref 2 raindrop:s
 axis 1 0 0 0 4 3 1 0
 ref 3 vert:tilt
-axis 1 0 0 0 4 2 1 0
+axis 0 -1652.85 -576.576 0.5 1.42857 2 1 0
+shader 1 0 0 2 0 0 0.191771 1
 space 2 0 1076.28 807.206 5 1.09 -0.25 16 1 1 1.6 LieCircleGeometry 0.429666 0.382172 2.02805
 point 5 a
 point 5 B

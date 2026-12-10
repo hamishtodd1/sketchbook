@@ -9,6 +9,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <limits>
+#include <map>
+#include <set>
 #include <string_view>
 #include <unordered_map>
 
@@ -561,6 +563,8 @@ std::string ShaderPrologue(const std::vector<Variable>& variables,
       "uniform vec3 sbCamAhead;\n"
       "uniform float sbHubZ;\n"     // a volume's cube's middle, how deep (its x and y are sbMid)
       "uniform float sbMarker;\n"   // the radius of the sphere marking that middle; 0 while hidden
+      "uniform int sbSamples;\n"    // how many samples a path is joined through (kPathSamples)
+      "uniform int sbSampleMarks;\n" // whether a path's samples are marked: 1 while pointed at
       "uniform float sbLift;\n"     // how far a surface is allowed to rise
       "uniform float sbPixel;\n"    // one pixel, in value units, when a grab is asked
       "uniform vec2 sbAt;\n"        // where the pointer is, when a grab is asked
@@ -1059,6 +1063,7 @@ Taken Take(const Canvas& canvas, const std::vector<std::string>& wanted, const P
     for (const SharedValue& value : canvas.values) {
       if (value.name != name || value.home == self) continue;
       taken.values.push_back(&value);
+      for (std::string& more : Identifiers(value.init)) queue.push_back(std::move(more));
       found = true;
       break;
     }
@@ -1101,7 +1106,11 @@ std::string KeyOf(const Canvas& canvas, const Taken& taken,
       key += "twice:" + name + ";";
     }
   }
-  for (const std::string& name : derivedElsewhere) key += "derived:" + name + ";";
+  for (const std::string& name : derivedElsewhere) {
+    const bool circular =
+        std::find(canvas.circular.begin(), canvas.circular.end(), name) != canvas.circular.end();
+    key += (circular ? "circular:" : "derived:") + name + ";";
+  }
   for (const SharedValue* value : taken.values) {
     key += "v:" + value->name + "|" + value->type + "|" + value->init + "|" + value->uniform +
            "|" + std::to_string(value->width) + ";";
@@ -1194,6 +1203,49 @@ Canvas Gather(const std::vector<const Program*>& programs) {
       if (!value.uniform.empty()) canvas.uniformHome[value.uniform] = program;
     }
   }
+
+  // **A definition leaning on another box's** stands only if that one does:
+  // shared, and not -- through any chain of boxes -- given in terms of itself.
+  // Whether a box offers one depends on that box alone; this is where the
+  // canvas says which hold. One that does not is taken back, so a box reading
+  // it is told why.
+  {
+    std::set<std::string> computations;
+    for (const auto& [name, home] : canvas.unshared) computations.insert(name);
+    std::set<std::string> values;
+    for (const SharedValue& value : canvas.values) values.insert(value.name);
+    std::map<std::string, int> verdict;   // 1 stands, 2 rests on a computation
+    for (bool grew = true; grew;) {
+      grew = false;
+      for (const SharedValue& value : canvas.values) {
+        if (verdict[value.name] != 0) continue;
+        int now = 1;
+        for (const std::string& word : Identifiers(value.init)) {
+          if (computations.count(word) != 0) { now = 2; break; }
+          if (values.count(word) == 0) continue;
+          const int there = verdict[word];
+          if (there == 2) { now = 2; break; }
+          if (there == 0) now = 0;
+        }
+        if (now != 0) {
+          verdict[value.name] = now;
+          grew = true;
+        }
+      }
+    }
+    // Whatever is still undecided waits on itself.
+    std::vector<SharedValue> standing;
+    for (SharedValue& value : canvas.values) {
+      const int now = verdict[value.name];
+      if (now == 1) {
+        standing.push_back(std::move(value));
+        continue;
+      }
+      canvas.unshared.emplace_back(value.name, value.home);
+      if (now == 0) canvas.circular.push_back(value.name);
+    }
+    canvas.values = std::move(standing);
+  }
   return canvas;
 }
 
@@ -1284,7 +1336,8 @@ void Program::PullImports(const Canvas& canvas) {
 // functions themselves. Keeps the knobs' numbers across a rebuild.
 std::string Program::WriteImports(const std::vector<const SharedValue*>& values,
                                   const std::vector<const SharedFunction*>& functions,
-                                  std::string* seed) {
+                                  std::string* seed,
+                                  const std::vector<const SharedValue*>& own) {
   std::string imports;
   std::vector<Literal> kept = std::move(imported_);
   imported_.clear();
@@ -1311,10 +1364,33 @@ std::string Program::WriteImports(const std::vector<const SharedValue*>& values,
   importedNames_.clear();
   for (const SharedValue* value : values) importedNames_.push_back(value->name);
   for (const SharedFunction* fn : functions) importedNames_.push_back(fn->name);
-  for (const SharedValue* value : values) {
+  // Set in an order where each comes after what its definition mentions. The
+  // box's own definitions are set among them -- before its functions can be
+  // called, and before another box's definition that leans on one of them --
+  // but are declared by the box itself.
+  std::vector<const SharedValue*> all = values;
+  all.insert(all.end(), own.begin(), own.end());
+  std::vector<const SharedValue*> ordered;
+  std::set<const SharedValue*>    placed;
+  for (std::size_t round = 0; round <= all.size() && ordered.size() < all.size(); ++round) {
+    for (const SharedValue* value : all) {
+      if (placed.count(value) != 0) continue;
+      bool ready = true;
+      for (const std::string& word : Identifiers(value->init)) {
+        for (const SharedValue* other : all) {
+          if (other != value && other->name == word && placed.count(other) == 0) ready = false;
+        }
+      }
+      if (!ready && round < all.size()) continue;
+      ordered.push_back(value);
+      placed.insert(value);
+    }
+  }
+  for (const SharedValue* value : ordered) {
+    *seed += "  " + value->name + " = " + value->init + ";\n";
+    if (value->home == this) continue;
     if (!value->uniform.empty()) knob(value->uniform, value->width, value->array);
     imports += value->type + " " + value->name + ";\n";
-    *seed += "  " + value->name + " = " + value->init + ";\n";
     importedSource_ += value->type + " " + value->name + " = " + value->init + ";\n";
   }
   for (const SharedFunction* fn : functions) {
@@ -1737,8 +1813,10 @@ void Program::Rebuild(const std::vector<std::string>& lines, const Canvas& canva
     // function of three variables as sampled. Nothing came of it -- there is no
     // spread of a vec3 to feed it with, so the feed bailed -- but the shader
     // was carrying the code to do it.
+    // Except a path: its polyline joins its samples, so the spread is part of
+    // its drawing -- fed always, not only while it is being read.
     const bool curve = fn.in == Space::R1 && fn.out == Space::R1;
-    fn.sampled = !curve && !fn.IsDrawn();
+    fn.sampled = (!curve && !fn.IsDrawn()) || fn.IsPath();
     functions_.push_back(fn);
   }
 
@@ -1914,6 +1992,12 @@ void Program::Rebuild(const std::vector<std::string>& lines, const Canvas& canva
     *written = "float " + line.name + " = " + injected.uniform + ";";
   };
 
+  // What each derived declaration is given, by line -- as the box computes it,
+  // widened to its type -- and every name assigned again further down: what a
+  // definition is shared as, and what stops it being one.
+  std::map<int, std::string> derivedInit;
+  std::set<std::string>      reassigned;
+
   for (const std::string& raw : lines) {
     const int thisLine = lineIndex++;
     (void)thisLine;
@@ -1927,6 +2011,7 @@ void Program::Rebuild(const std::vector<std::string>& lines, const Canvas& canva
     }
 
     const mathline::Line line = mathline::Parse(raw, signature);
+    if (line.kind == mathline::Kind::Assignment) reassigned.insert(line.name);
     // So does the line that says what this box draws, and the line that says
     // how its space is spread out -- and a mesh that is a model file.
     if (line.kind == mathline::Kind::Viz || line.kind == mathline::Kind::Samples ||
@@ -2419,10 +2504,23 @@ void Program::Rebuild(const std::vector<std::string>& lines, const Canvas& canva
       if (ordinary && (variable.kind == Kind::Real || variable.kind == Kind::Multivector ||
                        variable.kind == Kind::Color)) {
         const std::string assignment = WithoutType(raw, line.type);
-        shaderBody += "  " +
-                      (variable.kind == Kind::Multivector ? Widened(assignment, line.type)
-                                                          : assignment) +
-                      "\n";
+        const std::string computed =
+            variable.kind == Kind::Multivector ? Widened(assignment, line.type) : assignment;
+        shaderBody += "  " + computed + "\n";
+        if (const std::size_t at = computed.find('='); at != std::string::npos) {
+          std::string rhs = computed.substr(at + 1);
+          if (const std::size_t comment = rhs.find("//"); comment != std::string::npos) {
+            rhs = rhs.substr(0, comment);
+          }
+          const std::size_t first = rhs.find_first_not_of(" \t");
+          const std::size_t last = rhs.find_last_not_of(" \t;");
+          // Only at the top of the box: inside an `if` or a loop it is given by
+          // how the box runs, not by its line alone.
+          if (first != std::string::npos && last != std::string::npos && last >= first &&
+              nesting[static_cast<std::size_t>(thisLine)].depthBefore == 0) {
+            derivedInit[thisLine] = rhs.substr(first, last + 1 - first);
+          }
+        }
         shaderFunctions += "\n";
         continue;
       }
@@ -2617,6 +2715,46 @@ void Program::Rebuild(const std::vector<std::string>& lines, const Canvas& canva
       }
       sharedValues_.push_back(std::move(value));
     }
+
+    // **A definition is shared; a computation is its box's own.** A derived
+    // value given once, where it is declared at the top of its box, and never
+    // assigned again is a name for an expression, as a function is. So it is
+    // offered as that expression, and another box that reads it computes the
+    // same thing. What its expression mentions in its own box has to be shared
+    // too, and unchanged further down, or the two would differ: a free value,
+    // a function, or a definition before it. What it mentions in another box
+    // is checked across the canvas, in `Gather` -- whether this box offers it
+    // does not depend on any other box.
+    std::set<std::string> definitions;
+    for (const SharedValue& value : sharedValues_) {
+      if (reassigned.count(value.name) == 0) definitions.insert(value.name);
+    }
+    for (const SharedFunction& fn : sharedFunctions_) definitions.insert(fn.name);
+    for (const Variable& variable : variables) {
+      if (variable.local || variable.free || reassigned.count(variable.name) != 0) continue;
+      const auto init = derivedInit.find(variable.declaredLine);
+      if (init == derivedInit.end()) continue;
+      bool defined = true;
+      for (const std::string& word : Identifiers(init->second)) {
+        const bool own =
+            std::find(definedNames_.begin(), definedNames_.end(), word) != definedNames_.end();
+        if (own && definitions.count(word) == 0) defined = false;
+      }
+      if (defined) definitions.insert(variable.name);
+    }
+    for (const Variable& variable : variables) {
+      if (variable.local || variable.free || definitions.count(variable.name) == 0) continue;
+      const auto given = derivedInit.find(variable.declaredLine);
+      if (variable.kind == Kind::Function || given == derivedInit.end()) continue;
+      SharedValue value;
+      value.name = variable.name;
+      value.home = this;
+      value.type = mathline::GlslTypeName(variable.type);
+      std::string init = given->second;
+      glslops::Rewrite(init, &value.init, nullptr);
+      if (value.init.empty()) value.init = init;
+      sharedValues_.push_back(std::move(value));
+    }
   }
   {
     std::string key;
@@ -2666,8 +2804,24 @@ void Program::Rebuild(const std::vector<std::string>& lines, const Canvas& canva
                VizzesKey(functions_, canvas, importedSource_) + ExampleKey(canvas) +
                DrawnKey(canvas) + WindowKey(canvas);
 
+  circularElsewhere_.clear();
+  for (const std::string& name : derivedElsewhere_) {
+    if (std::find(canvas.circular.begin(), canvas.circular.end(), name) != canvas.circular.end()) {
+      circularElsewhere_.push_back(name);
+    }
+  }
+  // Its own definitions, set with the imports -- but not one leaning on another
+  // box's computation, which is an error on its own line, not at the top.
+  std::vector<const SharedValue*> ownDefinitions;
+  std::set<std::string>           unset(derivedElsewhere_.begin(), derivedElsewhere_.end());
+  for (const SharedValue& value : sharedValues_) {
+    bool leans = false;
+    for (const std::string& word : Identifiers(value.init)) leans = leans || unset.count(word) != 0;
+    if (leans) unset.insert(value.name);
+    else ownDefinitions.push_back(&value);
+  }
   std::string importSeed;
-  std::string imports = WriteImports(taken.values, taken.functions, &importSeed);
+  std::string imports = WriteImports(taken.values, taken.functions, &importSeed, ownDefinitions);
   // And the knobs of the vizes it draws its functions with, declared once
   // however many of them read one.
   for (const Drawn& drawn : Needed(functions_, canvas, importedSource_)) {
@@ -2878,9 +3032,10 @@ void Program::Rebuild(const std::vector<std::string>& lines, const Canvas& canva
     }
   }
 
-  // What other boxes share is given its value first, like everything else a
-  // drawing is made from.
-  seed = importSeed + seed;
+  // Then what other boxes share, and this box's own definitions, like
+  // everything else a drawing is made from -- after the knobs, which a
+  // definition from another box may read.
+  seed = seed + importSeed;
 
   int prologueLines = 0;
   int functionsAt = 0;
@@ -3225,8 +3380,13 @@ void Program::ShaderCompiled(bool ok, const std::string& log, bool viz) {
   for (const std::string& name : derivedElsewhere_) {
     if (!missing(error_.message, name)) continue;
     error_.message = "`" + name +
-                     "` is worked out in another box -- only free values and functions are "
-                     "shared, since a derived value is made by running its own box";
+                     "` is not shared: its box works it out by running -- it is assigned again, "
+                     "or given inside an `if` or a loop, or from something that is -- and only "
+                     "a definition, a value given once where it is declared, is shared";
+    if (std::find(circularElsewhere_.begin(), circularElsewhere_.end(), name) !=
+        circularElsewhere_.end()) {
+      error_.message = "`" + name + "` is defined, through other boxes, in terms of itself";
+    }
     break;
   }
 }

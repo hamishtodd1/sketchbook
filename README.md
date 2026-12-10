@@ -58,7 +58,7 @@ it, then use the arrow keys.
 | Drag across a box's text | Highlight it |
 | Double-click a name | Highlight the whole name |
 | Drag highlighted text out of the box | That variable gets a number line of its own |
-| `Ctrl`+drag a marker, curve or point | Pull it out into a window of its own |
+| `Ctrl`+drag a marker, curve or point | Pull it out into a window of its own; a sample of a spread brings the whole spread |
 | Hover any window's edge, drag the rim | Move it; drop on another of its kind to merge |
 | Drag a window onto the cross | Close it |
 | Drag the background | Lasso a selection |
@@ -67,6 +67,7 @@ it, then use the arrow keys.
 | `Ctrl`+`Z` | Undo -- the box's own with a caret, the canvas's without |
 | `Ctrl`+`Y` or `Ctrl`+`Shift`+`Z` | Redo -- the box's own with a caret, the canvas's without |
 | `Ctrl`+`A` | Select all of the box |
+| `Left` / `Right` with something highlighted | Put the highlight down, the caret at its start / end (at every caret) |
 | `Tab` / `Shift`+`Tab`, `Ctrl`+`/` | Indent, outdent, comment the highlighted lines |
 | `Ctrl`+`D` | Highlight the name at the caret; again, add the next place it is written, with a caret of its own |
 | `Ctrl`+`Shift`+`D` | Skip: let go of the newest highlight and take the next one instead |

@@ -90,6 +90,58 @@ Vector2 ShaderPanel::ScreenOf(const ShaderView& view, Rectangle rect, const floa
           rect.y + ((view.centre.y + half) - at[1]) / span * rect.height};
 }
 
+bool ShaderPanel::ShowsFedPath(const ShaderView& view) {
+  if (view.block == nullptr || view.block->Absorbed()) return false;
+  const int fed = view.block->FedFunction();
+  if (fed < 0 || fed != view.block->FlatPictureFunction()) return false;
+  if (!view.block->Functions()[static_cast<std::size_t>(fed)].IsPath()) return false;
+  const Sampling& samples = view.block->Samples();
+  return samples.Live() && samples.outStride == 2;
+}
+
+bool ShaderPanel::PathSampleAt(const ShaderView& view, Rectangle rect, int k, Vector2* out) {
+  const Sampling& samples = view.block->Samples();
+  if (k < 0 || k >= samples.count || static_cast<std::size_t>(k * 2 + 1) >= samples.outputs.size()) {
+    return false;
+  }
+  *out = ScreenOf(view, rect, &samples.outputs[static_cast<std::size_t>(k * 2)]);
+  return CheckCollisionPointRec(*out, rect);
+}
+
+bool ShaderPanel::SampleMarker(const CodeBlock* block, int sample, bool output,
+                               const Viewport& viewport, FontStore& fonts, Vector2* out) const {
+  if (!output) return false;   // its input is a real, on a number line
+  for (std::size_t i = 0; i < views_.size(); ++i) {
+    if (views_[i].block != block || !ShowsFedPath(views_[i])) continue;
+    if (PathSampleAt(views_[i], RectFor(i, viewport, fonts), sample, out)) return true;
+  }
+  return false;
+}
+
+bool ShaderPanel::SampleUnder(Vector2 point, const Viewport& viewport, FontStore& fonts,
+                              const CodeBlock** block, int* sample) const {
+  // As near as a number line's samples have to be.
+  constexpr float kReach = 9.0f;
+  for (std::size_t i = 0; i < views_.size(); ++i) {
+    if (!ShowsFedPath(views_[i])) continue;
+    const Rectangle rect = RectFor(i, viewport, fonts);
+    if (!CheckCollisionPointRec(point, rect)) continue;
+    int   best = -1;
+    float nearest = kReach;
+    for (int k = 0; k < views_[i].block->Samples().count; ++k) {
+      Vector2 at{};
+      if (!PathSampleAt(views_[i], rect, k, &at)) continue;
+      const float d = std::hypot(at.x - point.x, at.y - point.y);
+      if (d <= nearest) { nearest = d; best = k; }
+    }
+    if (best < 0) continue;
+    if (block != nullptr) *block = views_[i].block;
+    if (sample != nullptr) *sample = best;
+    return true;
+  }
+  return false;
+}
+
 void ShaderPanel::ReleaseGpu() {
   for (auto& [block, pane] : panes_) pane.Release();
   panes_.clear();
@@ -395,8 +447,12 @@ void ShaderPanel::Draw(const Viewport& viewport, FontStore& fonts, VizStore& viz
     if (picture.loaded) {
       BeginTextureMode(picture.target);
       ClearBackground(BLANK);
+      // A path's samples are marked while it, or one of them, is pointed at --
+      // on the number line too -- which is when there is a sample to find.
+      const bool marks = CheckCollisionPointRec(hover::Pointer(), rect) ||
+                         view.block->SampleHover() >= 0;
       view.block->DrawPictureInto({0.0f, 0.0f, static_cast<float>(w), static_cast<float>(h)},
-                                  view.centre, view.span);
+                                  view.centre, view.span, marks);
       EndInnerTexture();
       DrawTexturePro(picture.target.texture,
                      {0.0f, 0.0f, static_cast<float>(w), -static_cast<float>(h)}, rect, {0.0f, 0.0f},

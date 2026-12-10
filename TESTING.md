@@ -8,10 +8,30 @@ now and then whether one group fits the time there is.
 Grouped by what has to be set up, so the time there is can go on a group that
 fits it.
 
-## Desktop only -- a minute
+## Desktop only -- five minutes
 
-- **The colour windows' dropdown** is above the top-right corner now, level
-  with the window's name; it stays up while the pointer goes up to it.
+- **Oriented Pga** (`sketches/Oriented Pga.sketch`, Escape > Open): an
+  OrientedPga window, 3D, with a lit raindrop in it standing point up; it
+  orbits on the right button. `size` in the raindrop box is a knob.
+- **A path in the Plane.** In LieCircleGeometry, `raindrop` now has a Plane
+  window beside its box: a polyline in raindrop's colour, with 24 little
+  squares at its corners only while you point at it (or at one of its inputs). It is 0.04 across, so wheel in on it (about the middle) to see it.
+  Its 24 inputs, 0 to 1, are on the number line under the box, beside `t`'s
+  knob. Point at a square: it and its input are boxed and joined, the input is
+  wired to `t` and the square to the return line. Ctrl-drag one of the inputs
+  off the line: all 24 come out together onto a new line.
+- **Left and Right put a highlight down.** Highlight a word (double-click, or
+  Shift+arrows), press Right: the caret is at its end, nothing highlighted;
+  again with Left: at its start. With Ctrl+D's several highlights, every one
+  does the same.
+- **Definitions shared between boxes.** In Oriented Pga, the viz box uses
+  `e1230` from the box that defines it, with no error. Use `e0` in another box
+  too: no error. Then make `e0` lean on a knob (`float k = 1.0;` and
+  `Una e0 = k * e4 + e5;`): still no error, and dragging `k` changes what the
+  other box shows, without a recompile. Add `e0 = e5;` further down its box: the
+  other box now says `e0` is not shared because its box assigns it again. Last,
+  in two new boxes write `Una p = q + e1;` and `Una q = p;`: each says the other
+  is defined in terms of itself.
 
 ## Desktop and the webcam -- about fifteen minutes
 

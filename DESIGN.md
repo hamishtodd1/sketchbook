@@ -598,6 +598,15 @@ conjugate.
   Plots merge like number lines, which is how a vector space becomes visible: f,
   g and f + 2g on one set of axes. A plot does not write its curves' names; colour
   and pointing say which is which.
+- **A path** -- a real in, a `vec2` out -- is drawn in a Plane window, the same
+  window a point of the plane is drawn in: the plane is the answer's. It is a
+  fed function whose answers are joined: 24 samples, evenly from 0 to 1, and
+  the polyline through them in the function's colour. Each sample is marked
+  with a little square only while the path or one of its inputs is pointed at,
+  which is when there is a sample to find; otherwise it is just a line (see
+  *A function is drawn by being fed*). 0 to 1 because that is how a path is
+  usually written (a raindrop's outline goes once round as t goes from 0 to 1);
+  the domain is not yet anything you choose.
 - **A field** on a number line is a wash of colour, clamped rather than rescaled
   beyond ±1, so two fields can be compared. Each function starts on a row of its
   own; dropping one row on another puts them on one scale.
@@ -666,9 +675,18 @@ index.
   statement. Nothing can be grabbed: a sample is a place the function was asked.
 - **The function shown is the one the box is being read inside** -- the caret
   anywhere from its signature to its closing brace. Read elsewhere, the spread
-  goes.
+  goes. **Except a path's**: its polyline joins its samples, so its spread is
+  part of its drawing and is always there.
 - The spread gets a row of its own, framed around it, since where a function is
-  asked is a different question from the box's values.
+  asked is a different question from the box's values. **Except a path's**,
+  which goes on the line its argument's knob is on: the samples are values of
+  that argument, as the knob is. Ctrl-dragging any one of them pulls the whole
+  spread out onto a line of its own -- a spread comes out as one, since no
+  sample means anything alone.
+- **A pair pointed at is wired into the code**, both ends: the input to the
+  function's argument, the answer to the `return` that made it (typeset, the
+  function's name on that line). Only into the box -- the argument's knob is
+  not what is being pointed at, so it does not blink.
 
 **Where the spread comes from**: `Samples(float, 24);` on a line of its own makes
 a box a **sampler**, saying how a type's space is laid out and how thickly. It
@@ -1117,10 +1135,21 @@ read by any other --
 the way a paper defines a thing once and then uses it. No imports, no names for
 boxes, no special box of definitions.
 
-**Functions and free values are shared; derived values are not.** A derived value
-is made by running its box, and sharing it would make the canvas one program with
-an order between boxes, which a canvas does not have. When a box mentions one, it
-is told so.
+**A definition is shared; a computation is its box's own.** A definition is a
+function, a free value, or a value given once, where it is declared at the top of
+its box, and never assigned again: `Una e0 = e4 + e5;`, or `Una w = k * e1;`.
+That reads as `w := k e1`, a name for an expression, as a function with no
+argument is -- so another box reading `w` computes the same expression and gets
+the same value, and sharing it puts no order between boxes. It may lean on
+anything that is itself shared: knobs, functions, and definitions in its own box
+or others. A computation -- a value assigned again further down, given inside an
+`if` or a loop, or from something that is -- is made by running its box, and
+sharing it would make the canvas one program with an order between boxes, which
+a canvas does not have. A box mentioning one is told why it is missing.
+Definitions that come back round to themselves through other boxes (`p = q + e1`
+in one, `q = p` in another) are circular, as on paper, and an error in each.
+Sharing a definition costs what sharing a function does: nothing while a knob
+moves, a rebuild of the boxes reading it when its text changes.
 
 - A knob still never recompiles: one knob moves every box reading it. **The cost
   is on edits**: every box calling an edited function is rebuilt.
@@ -1584,8 +1613,8 @@ Answered ones move up into the sections above.
 - **Composition**: `f | g`, `f(g)`, or `compose(f, g)`? It has to read `f ∘ g`.
 - **A sample cannot be grabbed.** Dragging the *sampler* -- the box that made the
   spread -- is what would make sense.
-- **A spread of answers is not joined up.** A viz saying how would turn a row of
-  beads into a curve through space.
+- **A spread of answers is not joined up**, except a path's in the plane. A viz
+  saying how would turn a row of beads into a curve through space.
 - **A merged plot no longer reframes** around every curve on it. Restoring it means
   asking the GPU what range a function covers.
 - **Nothing brings a closed window back.** The menu could offer it, or the name in

@@ -1449,6 +1449,12 @@ bool App::FindPullable(Vector2 at, Pull* out) {
     *out = Pull{PullFrom::Numberline, ref.block, ref.name, field, window};
     return true;
   }
+  // A sample is one of a spread, and the spread comes out as one.
+  if (CodeBlock* fed = nullptr; numberlines_.SpreadUnder(at, viewport_, fonts_, &fed, &window)) {
+    *out = Pull{PullFrom::Numberline, fed, "", false, window};
+    out->spread = true;
+    return true;
+  }
   if (PointRef point; spaces_.VizUnder(at, viewport_, fonts_, &point, &window)) {
     *out = Pull{PullFrom::Space, point.block, point.name, false, window};
     return true;
@@ -1547,7 +1553,9 @@ bool App::HandlePull() {
     // panel exactly as any window picked up by its rim would be -- which is what
     // makes the drop onto another window a merge without anything new.
     bool began = false;
-    if (pull_.from == PullFrom::Numberline) {
+    if (pull_.from == PullFrom::Numberline && pull_.spread) {
+      began = numberlines_.BeginPullOutSpread(pull_.block, at, viewport_);
+    } else if (pull_.from == PullFrom::Numberline) {
       began = numberlines_.BeginPullOut(pull_.block, pull_.name, at, viewport_, pull_.field);
     } else if (pull_.from == PullFrom::Space) {
       began = spaces_.BeginPullOut(pull_.block, pull_.name, at, viewport_);
@@ -1772,10 +1780,20 @@ constexpr float kBornHi = 4.0f;
 
 void App::FeedFunctions() {
   for (const std::unique_ptr<CodeBlock>& block : codeBlocks_) {
-    const int which = block->FunctionShown();
+    const int which = block->FedFunction();
     if (which < 0) continue;
     const mathprogram::Function& fn = block->Functions()[static_cast<std::size_t>(which)];
     if (!fn.sampled) continue;
+
+    // A path, evenly from 0 to 1, whatever a sampler says: its polyline joins
+    // them in order, and a sampler's are laid down anywhere.
+    if (fn.IsPath()) {
+      constexpr int      n = mathprogram::Program::kPathSamples;
+      std::vector<float> along(n, 0.0f);
+      for (int i = 0; i < n; ++i) along[static_cast<std::size_t>(i)] = static_cast<float>(i) / (n - 1);
+      block->SetSampleInputs(along, n, 1);
+      continue;
+    }
 
     // Whatever box on this canvas says how that space is spread out.
     if (const CodeBlock* sampler = vizes_.Sampler(fn.inputType); sampler != nullptr) {
@@ -1796,6 +1814,50 @@ void App::FeedFunctions() {
   }
 }
 
+// Where one end of a fed function's sample is on screen, in whichever window
+// its type goes in.
+bool App::SampleEnd(const CodeBlock* block, int sample, bool output, Vector2* at) {
+  return numberlines_.SampleMarker(block, sample, output, viewport_, fonts_, at) ||
+         spaces_.SampleMarker(block, sample, output, viewport_, fonts_, at) ||
+         shaders_.SampleMarker(block, sample, output, viewport_, fonts_, at);
+}
+
+// **A sample pointed at is wired into the code**, both ends: its input to the
+// function's argument, written where the function says it, and its answer to
+// the `return` that made it. Only into the box's own highlights -- the knob of
+// the argument is not what is being pointed at, so it is not lit.
+void App::SampleWires(CodeBlock* block, std::vector<ActiveValue>* out) {
+  const int lit = block->SampleHover();
+  const int fed = block->FedFunction();
+  if (lit < 0 || fed < 0 || !block->Samples().Live()) return;
+  const mathprogram::Function& fn = block->Functions()[static_cast<std::size_t>(fed)];
+  if (fn.name != block->Samples().name) return;
+
+  Vector2 at{};
+  if (SampleEnd(block, lit, false, &at)) {
+    ActiveValue input{block, fn.name + ":" + fn.parameter, at};
+    input.firstLine = fn.firstLine;
+    input.lastLine = fn.lastLine;
+    out->push_back(input);
+  }
+  if (SampleEnd(block, lit, true, &at)) {
+    // Read as code the line says `return`; typeset, it says `f(x) := ...`, so
+    // the function's own name on that line is where its answer is written.
+    const std::vector<std::string>& lines = block->Lines();
+    for (int line = fn.firstLine; line <= fn.lastLine && line < static_cast<int>(lines.size()); ++line) {
+      const std::string& text = lines[static_cast<std::size_t>(line)];
+      const std::size_t  word = text.find_first_not_of(" \t");
+      if (word == std::string::npos || text.compare(word, 6, "return") != 0) continue;
+      for (const std::string& name : {std::string("return"), fn.name}) {
+        ActiveValue answer{block, name, at};
+        answer.firstLine = answer.lastLine = line;
+        answer.tintOf = fn.name;
+        out->push_back(answer);
+      }
+    }
+  }
+}
+
 // One sample and the answer it turned into, boxed at both ends and joined.
 //
 // The pointer picks the pair out at either end -- pointing at an answer is as
@@ -1812,8 +1874,7 @@ void App::DrawSampleLink() {
     bool    have[2] = {false, false};
     for (int end = 0; end < 2; ++end) {
       const bool output = (end == 1);
-      have[end] = numberlines_.SampleMarker(block.get(), lit, output, viewport_, fonts_, &ends[end]) ||
-                  spaces_.SampleMarker(block.get(), lit, output, viewport_, fonts_, &ends[end]);
+      have[end] = SampleEnd(block.get(), lit, output, &ends[end]);
     }
     if (!have[0] && !have[1]) continue;
 
@@ -2919,7 +2980,8 @@ void App::Update() {
     int              onSample = -1;
     const Vector2    pointer = hover::Pointer();
     if (numberlines_.SampleUnder(pointer, viewport_, fonts_, &onBlock, &onSample) ||
-        spaces_.SampleUnder(pointer, viewport_, fonts_, &onBlock, &onSample)) {
+        spaces_.SampleUnder(pointer, viewport_, fonts_, &onBlock, &onSample) ||
+        shaders_.SampleUnder(pointer, viewport_, fonts_, &onBlock, &onSample)) {
       if (onBlock != nullptr) onBlock->SetSampleHover(onSample);
     }
   }
@@ -3014,6 +3076,7 @@ void App::Update() {
     for (const ActiveValue& value : active) {
       if (value.block == block.get()) mine.push_back(value);
     }
+    if (canvasActive) SampleWires(block.get(), &mine);
     block->SetHighlights(std::move(mine));
     block->SetInsertCaret(block.get() == insertInto);
   }

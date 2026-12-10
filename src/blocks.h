@@ -55,6 +55,9 @@ struct ActiveValue {
   // function's argument is a name only inside its function. -1 is everywhere.
   int         firstLine = -1;
   int         lastLine = -1;
+  // Whose colour it is drawn in, where that is not `name`'s: a sample's answer
+  // is wired to the `return` it came from, in its function's colour.
+  std::string tintOf;
 
   bool Covers(int line) const {
     return firstLine < 0 || (line >= firstLine && line <= lastLine);
@@ -415,6 +418,10 @@ class CodeBlock {
   // Each of these is the function of that kind the box is being read inside, or
   // the first one it defines if the caret is elsewhere.
   int FlatPictureFunction() const;   // two in, a colour or a complex number out
+  // The function being fed: the one read inside, if it is fed; otherwise the
+  // box's path -- a path is fed always, since its polyline joins its samples.
+  // -1 for none.
+  int FedFunction() const;
   int SurfaceFunction() const;       // two in, a real out
   int VolumeFunction() const;        // three in
   bool Draws() const { return FlatPictureFunction() >= 0; }
@@ -469,7 +476,8 @@ class CodeBlock {
   // `centre` and `span` are the patch of the input space each covers. `orbit`
   // is where the eye is: yaw, pitch above the plane, and how far off -- which
   // only a perspective camera has any use for.
-  void DrawPictureInto(Rectangle rect, Vector2 centre, float span) const;
+  // `marks`: a path's samples are marked, which is while it is pointed at.
+  void DrawPictureInto(Rectangle rect, Vector2 centre, float span, bool marks = false) const;
   void DrawSurfaceInto(Rectangle rect, Vector2 centre, float span, Vector3 orbit) const;
   // A volume's camera is handed over whole -- the eye, and the rays through
   // the right edge, the top edge and the middle of `rect` relative to it, in
@@ -1007,7 +1015,8 @@ class CodeBlock {
   int                                   thickLoc_ = -1;
   int                                   orbitLoc_ = -1;
   int                                   camAtLoc_ = -1, camRightLoc_ = -1, camUpLoc_ = -1,
-                                        camAheadLoc_ = -1, hubZLoc_ = -1, markerLoc_ = -1;
+                                        camAheadLoc_ = -1, hubZLoc_ = -1, markerLoc_ = -1,
+                                        samplesLoc_ = -1, sampleMarksLoc_ = -1;
   int                                   liftLoc_ = -1;
   RenderTexture2D                       probeTarget_{};
   bool                                  haveProbeTarget_ = false;

@@ -905,6 +905,16 @@ int CodeBlock::FunctionOfKind(int kind) const {
 }
 
 int CodeBlock::FlatPictureFunction() const { return FunctionOfKind(0); }
+
+int CodeBlock::FedFunction() const {
+  const std::vector<mathprogram::Function>& fns = program_.functions();
+  const int read = FunctionShown();
+  if (read >= 0 && fns[static_cast<std::size_t>(read)].sampled) return read;
+  for (std::size_t i = 0; i < fns.size(); ++i) {
+    if (fns[i].IsPath()) return static_cast<int>(i);
+  }
+  return -1;
+}
 int CodeBlock::SurfaceFunction() const { return FunctionOfKind(1); }
 int CodeBlock::VolumeFunction() const { return FunctionOfKind(2); }
 
@@ -934,10 +944,15 @@ void CodeBlock::DrawFunctionInto(Rectangle rect, int which, int shape, Vector2 c
   if (verticalLoc_ >= 0) SetShaderValue(shader_, verticalLoc_, down, SHADER_UNIFORM_VEC2);
   if (orbitLoc_ >= 0) SetShaderValue(shader_, orbitLoc_, eye, SHADER_UNIFORM_VEC3);
   if (liftLoc_ >= 0) SetShaderValue(shader_, liftLoc_, &lift, SHADER_UNIFORM_FLOAT);
+  const int samples = mathprogram::Program::kPathSamples;
+  if (samplesLoc_ >= 0) SetShaderValue(shader_, samplesLoc_, &samples, SHADER_UNIFORM_INT);
 
   BeginShaderMode(shader_);
   // One white pixel stretched over the square, so the varying runs 0..1 across.
-  DrawTexturePro(previewSurface_, {0.0f, 0.0f, 1.0f, 1.0f}, rect, {0.0f, 0.0f}, 0.0f, WHITE);
+  // Tinted the function's colour, which is the viz's `sbTint`: a path is drawn
+  // in it, as a plot's curve is; a picture's pixels are its answers, and ignore it.
+  const Color tint = VariableColor(program_.functions()[static_cast<std::size_t>(which)].name);
+  DrawTexturePro(previewSurface_, {0.0f, 0.0f, 1.0f, 1.0f}, rect, {0.0f, 0.0f}, 0.0f, tint);
   EndShaderMode();
 }
 
@@ -962,7 +977,9 @@ void CodeBlock::SetLiveUniforms() const {
   if (frameLoc_ >= 0) SetShaderValue(shader_, frameLoc_, &frame_, SHADER_UNIFORM_INT);
 }
 
-void CodeBlock::DrawPictureInto(Rectangle rect, Vector2 centre, float span) const {
+void CodeBlock::DrawPictureInto(Rectangle rect, Vector2 centre, float span, bool marks) const {
+  const int marked = marks ? 1 : 0;
+  if (sampleMarksLoc_ >= 0) SetShaderValue(shader_, sampleMarksLoc_, &marked, SHADER_UNIFORM_INT);
   DrawFunctionInto(rect, FlatPictureFunction(), 2, centre, span, {0.0f, 0.0f, 0.0f});
 }
 
@@ -1995,6 +2012,8 @@ void CodeBlock::DevKeys(const std::string& keys) {
       ForEachCaret([&](int) { DeleteBefore(); });
     } else if (key == "left") {
       ForEachCaret([&](int) { MoveCaret(0, -1); });
+    } else if (key == "right") {
+      ForEachCaret([&](int) { MoveCaret(0, +1); });
     } else if (key == "end") {
       ForEachCaret([&](int) {
         caretCol_ = static_cast<int>(lines_[static_cast<std::size_t>(caretLine_)].size());
@@ -2613,6 +2632,18 @@ void CodeBlock::DeleteAt() {
 }
 
 void CodeBlock::MoveCaret(int dLine, int dChar) {
+  // Left or right with something highlighted puts the highlight down where it
+  // starts or ends, rather than a step from wherever the caret was in it.
+  if (dChar != 0 && dLine == 0 && !ShiftDown() && HasSelection()) {
+    int fromLine = 0, fromCol = 0, toLine = 0, toCol = 0;
+    SelectionRange(&fromLine, &fromCol, &toLine, &toCol);
+    caretLine_ = dChar < 0 ? fromLine : toLine;
+    caretCol_ = dChar < 0 ? fromCol : toCol;
+    SelectNone();
+    caretUsed_ = true;
+    blinkAnchor_ = GetTime();
+    return;
+  }
   if (dChar != 0) {
     const std::string& line = lines_[static_cast<std::size_t>(caretLine_)];
     if (dChar < 0) {
@@ -3001,10 +3032,11 @@ void CodeBlock::SetSampleInputs(const std::vector<float>& inputs, int count, int
 // that returns before the body -- what a function does is in its definition,
 // and the box's own lines have nothing to say about it.
 void CodeBlock::FeedFunction() {
-  const int which = FunctionShown();
+  const int which = FedFunction();
   if (which < 0) {
-    // Nothing is being read inside a function, so there is nothing to show.
-    // The spread itself is kept: it is the canvas's, not this moment's.
+    // Nothing is being read inside a function, and there is no path, so there
+    // is nothing to show. The spread itself is kept: it is the canvas's, not
+    // this moment's.
     sampling_.ready = false;
     return;
   }
@@ -3266,6 +3298,8 @@ void CodeBlock::CompileShader() {
     camAheadLoc_ = GetShaderLocation(shader_, "sbCamAhead");
     hubZLoc_ = GetShaderLocation(shader_, "sbHubZ");
     markerLoc_ = GetShaderLocation(shader_, "sbMarker");
+    samplesLoc_ = GetShaderLocation(shader_, "sbSamples");
+    sampleMarksLoc_ = GetShaderLocation(shader_, "sbSampleMarks");
     liftLoc_ = GetShaderLocation(shader_, "sbLift");
     atLoc_ = GetShaderLocation(shader_, "sbAt");
     pixelLoc_ = GetShaderLocation(shader_, "sbPixel");
@@ -3514,7 +3548,7 @@ void CodeBlock::Draw(const Viewport& viewport, FontStore& fonts) const {
     // written, in whichever reading this row happens to be showing.
     for (const ActiveValue& active : highlights_) {
       if (!active.Covers(row.line)) continue;
-      const Color tint = VariableColor(active.name);
+      const Color tint = VariableColor(active.tintOf.empty() ? active.name : active.tintOf);
       for (const Rectangle& box : MentionRects(r, WrittenOn(active.name, g.rows[r].line), g, fonts)) {
         DrawRectangleRounded(box, 0.30f, 6, Fade(tint, kMentionFillAlpha));
         DrawRectangleRoundedLinesEx(box, 0.30f, 6, std::max(1.0f, 1.1f * g.zoom), tint);
@@ -3760,7 +3794,7 @@ void CodeBlock::DrawOverlay(const Viewport& viewport, FontStore& fonts) const {
         // Something else is drawing where this value comes from, and that ends
         // at these same names. One cable, not two.
         if (active.wired) continue;
-        const Color   tint = VariableColor(active.name);
+        const Color   tint = VariableColor(active.tintOf.empty() ? active.name : active.tintOf);
         const Vector2 from = active.from;
 
         // Every place this box writes the name. A variable mentioned five times

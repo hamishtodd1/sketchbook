@@ -795,7 +795,28 @@ so a blanket rewrite is safe on ordinary code (`glslops::BuiltinOverloads`).
 
 - Every box's build works out what it **offers**: its functions as the GLSL it
   compiles them to (with the uniforms inside them), its free values as the uniform
-  behind the number given at the declaration, and every name it defines.
+  behind the number given at the declaration, its definitions as their
+  expression (below), and every name it defines.
+- **A definition** is a derived declaration at brace depth 0 (`derivedInit`, the
+  right-hand side the box itself computes, widened to its type) never assigned
+  again (`reassigned`), each of whose identifiers that is one of the box's own
+  names is a shared free value not assigned again, a shared function, or a
+  definition above it. Names from other boxes are not looked at there, so what a
+  box offers depends on its text alone and nothing oscillates between boxes.
+  Its `SharedValue::init` is that right-hand side, rewritten
+  (`glslops::Rewrite`); `Take` follows the names in it. It changes only with its
+  text, so a knob still compiles nothing.
+- **`Gather` decides which definitions stand**: a fixpoint over `canvas.values`
+  in which one stands once every shared value its init mentions does, and falls
+  if it mentions an unshared name. What falls joins `unshared`; what is left
+  undecided waits on itself and also goes in `circular`, which picks the error a
+  reading box shows (`circularElsewhere_`) and is part of its `importKey`.
+- **Seeding**: `WriteImports` sets the imported values and the box's own
+  definitions together at the top of every `main`, in an order where each comes
+  after what it mentions, and after the box's own knobs -- an imported definition
+  can read this box's knob or definition. Own ones are only set, not declared.
+  An own definition leaning on another box's computation is not seeded, so its
+  error lands on its own line rather than the top.
 - Once a frame the app lists which version of each box's offer it has
   (`sharedVersion`); when that changes -- or the function vizes do -- it gathers
   them into one `mathprogram::Canvas` (`Gather`), and each box asks whether what
@@ -811,8 +832,8 @@ so a blanket rewrite is safe on ordinary code (`glslops::BuiltinOverloads`).
 - Knob values are copied across each frame (`PullImports`).
 - A box being written in (focused and dirty) is skipped until the caret leaves.
 - A mistake inside imported code is worded "in something shared from another
-  box"; an undeclared name that is a value another box derives gets a message
-  saying only free values and functions are shared (`DerivedElsewhere`).
+  box"; an undeclared name that is a value another box derives from something
+  that can change gets a message saying so (`DerivedElsewhere`).
 - The colour order is canvas-wide (`Canvas::colourOrder`, `VariableColor`).
 - `C:\sketches\sharing.sketch` shows it.
 
@@ -1052,7 +1073,30 @@ editing a viz. After the first run the driver's cache makes a built-in about 2 m
 
 - Named by in and out: `FunctionType` / `FunctionTypeOf` (R, R2, R3, C); windows
   per type in `FunctionWindows`; `sbShape` per window in `ShapeOf` (Numberline 0, Plot 1,
-  Plane 2, Surface 3, Volume 4).
+  Plane 2, Surface 3, Volume 4). Which functions a Plane takes is
+  `Function::IsPicture`, which includes `IsPath` (`RToR2`): the window draws the
+  whole square through `DrawFunctionInto` either way, and the path's viz leaves
+  what is off the line clear. `DrawFunctionInto` tints the square with the
+  function's colour, which the viz reads as `sbTint` (`VizzesMain` sets it from
+  `fragColor`); a picture ignores it.
+- **A path is fed as well as drawn** (`Function::sampled` includes `IsPath`).
+  `CodeBlock::FedFunction` is the function read inside if it is fed, else the
+  box's first path; `FeedFunction` and `App::FeedFunctions` use it, and a path
+  is fed `Program::kPathSamples` (24) inputs evenly from 0 to 1, whatever a
+  sampler says. `DrawFunctionInto` hands the same count to the viz as
+  `sbSamples`, so the polyline's corners are exactly the fed samples; the
+  squares are drawn only when `sbSampleMarks` is 1 (`DrawPictureInto`'s
+  `marks`: the Plane pointed at, or the box's `SampleHover` set). The
+  Plane's half of a pair is `ShaderPanel::SampleMarker`/`SampleUnder`
+  (`ShowsFedPath`: the view shows the fed path). `NumberlinePanel::Sync` puts a
+  path's spread on the line holding `name:parameter`; `SpreadUnder` and
+  `BeginPullOutSpread` (from `App::FindPullable`/`HandlePull`, `Pull::spread`)
+  carry it whole onto a new line, after which `Sync` finds it present and
+  leaves it. `App::SampleWires` adds the pointed-at pair's wires to the box's
+  highlights only, not to `active` (which would blink the argument's knob):
+  the input to `name:parameter` over the function's lines, the answer to each
+  `return` line as both `return` (code) and the function's name (typeset),
+  coloured by `ActiveValue::tintOf`.
 - **Spliced into every box that defines a function of its type**
   (`VizzesSource`, `VizzesMain` in `mathprogram.cpp`). Every function and global
   the window defines is renamed with a `_Type_Dw` suffix (`Rename`; not in

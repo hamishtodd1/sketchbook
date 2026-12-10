@@ -163,6 +163,12 @@ class NumberlinePanel : public Resizable {
   // `field` pulls out a function's field rather than a value's marker.
   bool BeginPullOut(CodeBlock* block, const std::string& name, Vector2 pointer,
                     const Viewport& viewport, bool field = false);
+  // A fed function's spread, pulled out whole: which one is under a point (and
+  // the row it would leave), and taking it off every line onto a new one,
+  // carried as a pulled-out value is.
+  bool SpreadUnder(Vector2 point, const Viewport& viewport, FontStore& fonts, CodeBlock** block,
+                   Rectangle* row) const;
+  bool BeginPullOutSpread(CodeBlock* block, Vector2 pointer, const Viewport& viewport);
 
   // The viz under a point, if there is one, and the window it is in: a marker
   // where the point is on one, and otherwise the field painted across the row.
