@@ -288,9 +288,12 @@ struct WindowDecl {
   float       top[3] = {0.0f, 0.0f, 0.0f};
   float       bottom[3] = {0.0f, 0.0f, 0.0f};
   int         colours = 0;
+  // Space's cuboid -- walls, floor and edges -- which is also what a viz's
+  // `cutOutside(p)` cuts to. Only with depth.
+  bool        cuboid = false;
 
   bool operator==(const WindowDecl& o) const {
-    return name == o.name && dims == o.dims && colours == o.colours &&
+    return name == o.name && dims == o.dims && colours == o.colours && cuboid == o.cuboid &&
            std::equal(top, top + 3, o.top) && std::equal(bottom, bottom + 3, o.bottom);
   }
 };

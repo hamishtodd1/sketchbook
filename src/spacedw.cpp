@@ -874,8 +874,10 @@ VizFrame SpacePanel::FrameFor(std::size_t index, Rectangle rect, Vector2 pointer
                                         static_cast<int>(rect.height));
   frame.rayOrigin = ray.position;
   frame.rayDir = ray.direction;
-  // Only Space and Spacetime have walls to cut at.
+  // Only Space and Spacetime cut at their walls by themselves; a declared
+  // window with a cuboid leaves it to its vizes, `cutOutside(p)` in a `frag`.
   frame.cut = window.cullOutside && DeclaredOf(window) == nullptr;
+  frame.walls = DeclaredOf(window) == nullptr || DeclaredOf(window)->cuboid;
   frame.limitsMin = {-kLimitX, -kLimitY, -kLimitZ};
   frame.limitsMax = {kLimitX, kLimitY, kLimitZ};
   return frame;
@@ -1110,7 +1112,8 @@ void SpacePanel::DrawScene(std::size_t index, Rectangle rect,
     rlDisableDepthMask();
     DrawModel(skyBall_, {0.0f, 0.0f, 0.0f}, 1.0f, WHITE);
     rlEnableDepthMask();
-
+  }
+  if (declared == nullptr || declared->cuboid) {
     // The cuboid: walls and floor, exempt from the cut they define.
     SetShaderValue(solid_, atInfinityLoc_, &exemptOn, SHADER_UNIFORM_FLOAT);
     DrawModelEx(wall_, {0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, 0.0f,

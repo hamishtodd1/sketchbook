@@ -685,8 +685,17 @@ class CodeBlock {
   // A click on the error balloon: on its copy button, the messages go to the
   // clipboard and the button becomes a tick; anywhere else, the balloon goes
   // away, red caret and all, until the next compile or until the caret leaves
-  // the box. True if the point was on it.
+  // the box. On the Claude button under the copy one, the balloon stays and
+  // `TakeAskAboutError` is true once: the app opens a conversation asking about
+  // it. True if the point was on it.
   bool ClickError(Vector2 screenPoint);
+  bool TakeAskAboutError() {
+    const bool asked = askAboutError_;
+    askAboutError_ = false;
+    return asked;
+  }
+  // The question that button asks, as Hamish would type it.
+  std::string ErrorQuestion() const;
 
  private:
   // Per line: its mathematical reading, and the typeset form at the current
@@ -819,6 +828,13 @@ class CodeBlock {
   // Alt+Delete takes the whole line the caret is on, or every line a highlight
   // touches.
   void   DeleteLines();
+  // Alt+Up and Alt+Down: the same lines swapped with the one above or below,
+  // the caret and highlight going with them.
+  void   MoveLines(int direction);
+  // Ctrl+Home and Ctrl+End: the caret to the start or end of the whole box.
+  void   CaretToBoxEnd(bool last);
+  // How far Ctrl+Up and Ctrl+Down move the caret, at most.
+  static constexpr int kCtrlStride = 7;
   void   DeleteBefore();
   void   DeleteAt();
   void   DeleteWordBefore();
@@ -914,6 +930,8 @@ class CodeBlock {
   // error was clicked away: message, place and second message, as one string.
   mutable Rectangle errorBalloon_{};
   mutable Rectangle errorCopy_{};
+  mutable Rectangle errorAsk_{};
+  bool              askAboutError_ = false;
   std::string       dismissedError_;
   std::string       copiedError_;
   std::string       ErrorKey() const;

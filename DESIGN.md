@@ -263,6 +263,13 @@ The readings themselves:
   stretch becomes wholly commented.
 - **Ctrl+A selects the box**; **Alt+Delete takes the whole line** (or every line a
   highlight touches) -- and taking the first line of a text box keeps its sigil.
+- **Alt+Up and Alt+Down move lines**: the caret's line, or every line a highlight
+  touches, swaps with the one above or below, and the caret and highlight go
+  with it, so pressing again moves it again. A text box's sigil stays on its
+  first line.
+- **Ctrl+Home and Ctrl+End go to the start and end of the box**, at one caret;
+  **Ctrl+Up and Ctrl+Down move the caret seven lines**, or as far as the box
+  goes. With Shift, each highlights as it goes.
 - **Ctrl+Backspace and Ctrl+Delete take a word**, by the same reckoning of words as
   Ctrl+left/right.
 - **Ctrl+D is VS Code's.** With nothing highlighted it highlights the name the
@@ -278,7 +285,7 @@ The readings themselves:
   top to bottom, is a whole number or a letter, and each one after it is the
   next -- `4,4,4,4` becomes `4,5,6,7`, `aaa` becomes `abc`, z wraps to a; carets
   with nothing highlighted get `0, 1, 2...`. Whole-box gestures (Ctrl+A, Ctrl+/,
-  Tab over a highlight, Alt+Delete) and a click go back to one caret.
+  Tab over a highlight, Alt+Delete, Alt+Up/Down) and a click go back to one caret.
 - **Pasted text keeps its own indentation**, rather than having this line's
   indentation added to every line of it.
 - **Double-clicking a name highlights the whole of it**, as Ctrl+D does -- and so
@@ -296,7 +303,10 @@ The readings themselves:
   usually has another right behind it. **Clicking the balloon puts it away**, red caret and
   all, until the next compile or the next time the caret leaves the box --
   either shows it again, even if the error is the same. **Its corner has a copy button** (two pages; a tick once pressed),
-  since an error is often wanted somewhere else -- a search, a question.
+  since an error is often wanted somewhere else -- a search, a question. **Under
+  it is Claude's spark**, which opens a conversation, as the menu does, already
+  asking what is wrong with that box and how to fix it -- naming the box, the
+  line and the error, as he would type it, so the conversation reads as asked.
 
 ---
 
@@ -886,7 +896,10 @@ geometry, made once, not per value), `vert` (where it goes, given the value),
 `frag` (optional; without it a viz is lit), `position`, `grab` (how near the
 pointer is) and `drag` (what the pointer is asking the value to be). A viz of
 several pieces numbers them, up to four. A viz without `grab` cannot be pointed
-at; without `drag`, it cannot be dragged.
+at; without `drag`, it cannot be dragged. **Holding the pointer on a viz box's
+rim lists them**, each with its head (written for that box's type) and two
+sentences, so they never have to be looked up; a function's viz lists its own
+three, and a box declaring a window says what its declaration takes.
 
 **`example` chooses a new value**: `Tri example() { ... }` is what `Tri p;` is
 given when nothing else says what it is. Inside it `rand()` starts from the
@@ -993,8 +1006,13 @@ with only one given, a deeper one of it goes below. Otherwise it is a window
 like Space: a box gets one if any of its values has a viz for it, and they all
 go in it; pulled out, merged, docked and kept as Space windows are. **With
 depth** it has Space's camera -- perspective, orbiting on the right button,
-nearer and further on the wheel -- and its light, and nothing else: no sky, no
-walls, no cut. **Flat** it is looked at square on, a plane panned on the right
+nearer and further on the wheel -- and its light, and no sky. **A last `true`
+gives it Space's cuboid** (`DisplayWindow("Box", 3, true);`): the same walls,
+floor and edges, the same size. It does not cut by itself, as Space does: a viz
+cuts where it says so, with **`cutOutside(p);` in its `frag`** -- one comparison
+and a discard, nothing where the window has no cuboid -- so a viz can let
+something stand outside the walls on purpose. Flat, a cuboid is an error.
+**Flat** it is looked at square on, a plane panned on the right
 button and zoomed about the pointer on the wheel, and what is in it is its own
 colour. The first box to declare a name has it; a declaration of a built-in
 window's name is an error, and so is a window that is neither 2 nor 3.

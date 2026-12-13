@@ -778,8 +778,11 @@ so a blanket rewrite is safe on ordinary code (`glslops::BuiltinOverloads`).
   types are emitted in dependency order; no constructor overloading, so a value is
   made by listing every component (which is what an example value is), and
   widening is a function per type (`toEven`, `toBi`) that the declaration calls --
-  at the top of a box, inside functions, in assignments, and on every `return` of
-  a function returning a multivector (every `return` on a line).
+  at the top of a box, inside functions of any shape (a viz's `vert` too), in
+  assignments, and on every `return` of a function returning a multivector
+  (every `return` on a line). `WidensTo` reads a line's first statement to see
+  what it declares, and `Widened` wraps only up to that statement's `;`, so
+  `Even q = a * b; q.e += 1.;` widens the first and leaves the second alone.
 - **`GlslStructs`** emits only the structs and basis of exactly the named types --
   what a lean viz build uses.
 - **The sandwich is checked against the blade algebra**: a quarter turn takes e1
@@ -1061,7 +1064,14 @@ editing a viz. After the first run the driver's cache makes a built-in about 2 m
   "Spacetime" or a declared one; `SpacePanel::SetDeclared`). `Sync` asks, per
   box, every window it could have -- its algebra's space, and each declared --
   for the values with a viz there; a box changing algebra carries its Space or
-  Spacetime windows across first. A declared window draws no sky, walls or cut;
+  Spacetime windows across first. A declared window draws no sky or cut, and
+  the walls only with `WindowDecl::cuboid` (a trailing `true`, parsed in
+  `ParseWindowSigil` into `Line::cuboid`; an error unless it has depth).
+  **`cutOutside(p)`** is defined in a viz's fragment program as a discard
+  outside `sbLimitsMin`/`sbLimitsMax` when `sbWalls` (`VizFrame::walls`: Space,
+  Spacetime, or a declared cuboid) is set, and as an empty function in the
+  compute and vertex programs and in `Stubs`, since a shared helper calling it
+  is compiled into those too;
   its background is `DrawRectangleGradientV` over the window, drawn into the
   target before the view is narrowed. Flat (`Flat`): `CameraFor` gives an
   orthographic camera straight down, `across` tall about (`panX`, `panY`); the
@@ -1231,6 +1241,14 @@ shown. The canvas file records each window's points.
 - **A dw's name on hover** (`windowname.h`): a dw offers its name while pointed at
   or carried, as it draws, and the app writes the last one offered after every
   window, so nothing covers it. The name is the one a viz box uses.
+- **What a box can define, on its rim** (`boxhelp.h`): `CodeBlock::Draw` offers
+  `vizglsl::VizHelp(vizType)` (a function type's three, or a value type's eight,
+  heads written with the box's type) or `vizglsl::WindowHelp()` while its rim
+  is hot and no button is down; `App` draws it after `resetview::Draw`, beside
+  the pointer and kept on screen, once the same box has been offered for
+  `kDelay` (0.45 s). The text lives in `vizglsl.cpp` beside the standard names,
+  raylib-free; backticks in it mark code, laid out in the code face, and a line
+  breaks only at a space.
 - **Reset view** (`resetview.h`): drawn like the name (`windowname.h`): a
   window offers it as it draws (`resetview::Offer`, inside its name's hover
   test, which also counts the pointer on the button, `Over`, so reaching for it
@@ -1359,8 +1377,11 @@ shown. The canvas file records each window's points.
   test editing without sending keystrokes to the desktop. `paste:a|b` pastes
   without touching the clipboard. `wait:N` spreads the rest over frames, so a
   compile can come back: `blur` and `focus` move the caret out and in,
-  `compile`, `click-balloon` and `state` (logged as `DEVKEYS-STATE`) test the
-  error balloon. `set:name=value` moves a knob as a drag does.
+  `compile`, `click-balloon`, `click-ask` (the balloon's Claude button, which
+  really asks) and `state` (logged as `DEVKEYS-STATE`) test the
+  error balloon. `set:name=value` moves a knob as a drag does. `alt+up` and
+  `alt+down` move lines (`MoveLines`); `ctrl+home`, `ctrl+end`, `ctrl+up` and
+  `ctrl+down` move the caret (`CaretToBoxEnd`, `kCtrlStride`).
 - **`--vizes <folder>`** reads the built-in vizes from there instead of the repo's
   `vizes/`: the way to test a change to them while Hamish has one open.
 
@@ -1808,6 +1829,7 @@ handles sit inside the rim's grab band and clear of the transport.
 | `selection.h` | the lasso, and the eight things every panel does with a selection |
 | `dock.h` | where a window a box makes goes before anybody moves it |
 | `hover.h`, `carry.h`, `windowname.h` | what the pointer is over; what a carried window follows; the name above a dw |
+| `boxhelp.h` | the list of what a viz box (or a window's declaring box) can define, on its rim |
 | `grid.*`, `resize.*`, `grip.h` | the dots and snapping; the resize grip and how a drag becomes a scale |
 | `fontstore.*`, `text.*`, `tex/` | fonts, plain text, the TeX engine |
 | `highlight.*` | Monokai colouring for a line of GLSL |

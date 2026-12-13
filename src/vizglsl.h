@@ -43,6 +43,17 @@ inline constexpr int kTintFloats = 4;
 // the pointer is from it.
 inline constexpr int kAnswerFloats = 4;
 
+// **What a box can define, said where it is asked**: the standard functions of
+// a viz box -- of a value's type (`Tri@Space`) or of a function's (`RToR@Plot`)
+// -- and what a box declaring a window says, each as its head and two
+// sentences. Shown when the box's rim is pointed at.
+struct Help {
+  std::string head;
+  std::string says;
+};
+std::vector<Help> VizHelp(const std::string& vizType);
+std::vector<Help> WindowHelp();
+
 // The windows that ask for vizes. A viz names one of them.
 bool KnownWindow(const std::string& dw);
 // All of them, as a sentence, for a message.

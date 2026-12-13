@@ -17,6 +17,7 @@
 #include <string_view>
 #include <utility>
 
+#include "boxhelp.h"
 #include "highlight.h"
 #include "rlgl.h"
 #include "text.h"
@@ -2004,6 +2005,15 @@ void CodeBlock::DevKeys(const std::string& keys) {
       AddNextOccurrence(false);
     } else if (key == "ctrl+shift+d") {
       AddNextOccurrence(true);
+    } else if (key == "ctrl+home" || key == "ctrl+end") {
+      CaretToBoxEnd(key == "ctrl+end");
+    } else if (key == "ctrl+up" || key == "ctrl+down") {
+      const int stride = key == "ctrl+up" ? -kCtrlStride : kCtrlStride;
+      ForEachCaret([&](int) { MoveCaret(stride, 0); });
+    } else if (key == "alt+up") {
+      MoveLines(-1);
+    } else if (key == "alt+down") {
+      MoveLines(+1);
     } else if (key == "alt+d") {
       IncrementSelections();
     } else if (key.rfind("type:", 0) == 0) {
@@ -2030,6 +2040,8 @@ void CodeBlock::DevKeys(const std::string& keys) {
       }
     } else if (key == "compile") {
       RequestCompile();
+    } else if (key == "click-ask") {
+      ClickError({errorAsk_.x + errorAsk_.width * 0.5f, errorAsk_.y + errorAsk_.height * 0.5f});
     } else if (key == "click-balloon") {
       ClickError({errorBalloon_.x + 4.0f, errorBalloon_.y + errorBalloon_.height - 4.0f});
     } else if (key == "state") {
@@ -2510,6 +2522,55 @@ void CodeBlock::DeleteLines() {
   TouchEdit();
 }
 
+// Alt+Up and Alt+Down: the caret's line, or every line the highlight touches,
+// swapped with the line above or below, and the caret and highlight go with
+// them -- so pressing again moves them again.
+void CodeBlock::MoveLines(int direction) {
+  others_.clear();
+  int first = 0;
+  int last = 0;
+  LineRange(&first, &last);
+  const int count = static_cast<int>(lines_.size());
+  if (direction < 0 ? first <= 0 : last >= count - 1) return;
+  PushUndo(EditKind::Structural);
+
+  // A text box is one because its first line starts with the sigil, which
+  // stays first: it is not part of the line, any more than the box's edge is.
+  const int         sigilLength = static_cast<int>(ProseOffset(0));
+  const std::string sigil = lines_[0].substr(0, static_cast<std::size_t>(sigilLength));
+  lines_[0].erase(0, static_cast<std::size_t>(sigilLength));
+  int caretCol = caretCol_ - (caretLine_ == 0 ? sigilLength : 0);
+  int anchorCol = anchorCol_ - (anchorLine_ == 0 ? sigilLength : 0);
+
+  const auto begin = lines_.begin();
+  if (direction < 0) {
+    std::rotate(begin + (first - 1), begin + first, begin + (last + 1));
+  } else {
+    std::rotate(begin + first, begin + (last + 1), begin + (last + 2));
+  }
+  int caretLine = caretLine_ + direction;
+  int anchorLine = anchorLine_ + direction;
+  // A highlight ending at the start of the line after the block, with the block
+  // now last, ends at the end of the box instead.
+  const auto clampEnd = [&](int* line, int* col) {
+    if (*line < count) return;
+    *line = count - 1;
+    *col = static_cast<int>(lines_[static_cast<std::size_t>(*line)].size());
+  };
+  clampEnd(&caretLine, &caretCol);
+  clampEnd(&anchorLine, &anchorCol);
+
+  lines_[0].insert(0, sigil);
+  if (caretLine == 0) caretCol += sigilLength;
+  if (anchorLine == 0) anchorCol += sigilLength;
+
+  caretLine_ = caretLine;
+  caretCol_ = caretCol;
+  EditKeepingSelection(anchorLine, anchorCol);
+  caretUsed_ = true;
+  blinkAnchor_ = GetTime();
+}
+
 void CodeBlock::WriteLiteral(int line, float value) {
   if (line < 0 || line >= static_cast<int>(lines_.size())) return;
   std::string& text = lines_[static_cast<std::size_t>(line)];
@@ -2689,6 +2750,16 @@ void CodeBlock::MoveCaret(int dLine, int dChar) {
   blinkAnchor_ = GetTime();
 }
 
+void CodeBlock::CaretToBoxEnd(bool last) {
+  others_.clear();
+  caretLine_ = last ? static_cast<int>(lines_.size()) - 1 : 0;
+  caretCol_ = last ? static_cast<int>(lines_[static_cast<std::size_t>(caretLine_)].size()) : 0;
+  ClampCaret();   // past a text box's sigil
+  if (!ShiftDown()) SelectNone();
+  caretUsed_ = true;
+  blinkAnchor_ = GetTime();
+}
+
 int CodeBlock::FloorCol(int line) const {
   if (line < 0 || line >= static_cast<int>(lines_.size())) return 0;
   if (!IsText() || showSource_) return 0;
@@ -2835,8 +2906,18 @@ void CodeBlock::HandleInput() {
   }
   if (Triggered(KEY_LEFT)) ForEachCaret([&](int) { MoveCaret(0, -1); });
   if (Triggered(KEY_RIGHT)) ForEachCaret([&](int) { MoveCaret(0, +1); });
-  if (Triggered(KEY_UP)) ForEachCaret([&](int) { MoveCaret(-1, 0); });
-  if (Triggered(KEY_DOWN)) ForEachCaret([&](int) { MoveCaret(+1, 0); });
+  if (AltDown() && Triggered(KEY_UP)) {
+    MoveLines(-1);
+  } else if (AltDown() && Triggered(KEY_DOWN)) {
+    MoveLines(+1);
+  } else if (ctrl && (Triggered(KEY_UP) || Triggered(KEY_DOWN))) {
+    // A stride of lines, stopping at the top or bottom of the box.
+    const int stride = Triggered(KEY_UP) ? -kCtrlStride : kCtrlStride;
+    ForEachCaret([&](int) { MoveCaret(stride, 0); });
+  } else {
+    if (Triggered(KEY_UP)) ForEachCaret([&](int) { MoveCaret(-1, 0); });
+    if (Triggered(KEY_DOWN)) ForEachCaret([&](int) { MoveCaret(+1, 0); });
+  }
   // Tab over a highlight is about *lines*: it moves every line the highlight
   // touches, in or out, and Shift is which. With nothing highlighted there is
   // no block to move, so it is the ordinary step of indentation at the caret.
@@ -2868,6 +2949,11 @@ void CodeBlock::HandleInput() {
     caretUsed_ = true;
     blinkAnchor_ = GetTime();
   };
+  // With Ctrl, the start or end of the whole box, at one caret.
+  if (ctrl && (IsKeyPressed(KEY_HOME) || IsKeyPressed(KEY_END))) {
+    CaretToBoxEnd(/*last=*/IsKeyPressed(KEY_END));
+    return;
+  }
   if (IsKeyPressed(KEY_HOME)) ForEachCaret(home);
   if (IsKeyPressed(KEY_END)) ForEachCaret(end);
 }
@@ -3513,6 +3599,11 @@ void CodeBlock::Draw(const Viewport& viewport, FontStore& fonts) const {
   if (probe.emPx < 0.4f) return;
   const Vector2 pointer = hover::Pointer();
   rimHot_ = PointOnRim(probe.rect, pointer);
+  // A viz box, or one declaring a window, says on its rim what it can define.
+  if (rimHot_ && !dragging_ && !absorbed_ && !IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
+    if (!program_.vizType().empty()) boxhelp::Offer(this, vizglsl::VizHelp(program_.vizType()));
+    else if (program_.declaredWindow() != nullptr) boxhelp::Offer(this, vizglsl::WindowHelp());
+  }
   // Reaching for the rim should not flip the line underneath it to code.
   if (!rimHot_ && CheckCollisionPointRec(pointer, probe.rect)) {
     const int row = RowAt(pointer, viewport, fonts);
@@ -3879,6 +3970,7 @@ void CodeBlock::DrawOverlay(const Viewport& viewport, FontStore& fonts) const {
   // it, and seeing both saves a round trip.
   errorBalloon_ = {};
   errorCopy_ = {};
+  errorAsk_ = {};
   if (program_.state() != mathprogram::State::Failed || !program_.error().present) return;
   // Clicked away: the caret under the character goes with the balloon.
   if (ErrorKey() == dismissedError_) return;
@@ -3946,14 +4038,16 @@ void CodeBlock::DrawOverlay(const Viewport& viewport, FontStore& fonts) const {
     width = std::max(width, text::Measure(fonts, Face::MainRegular, line, messageEm));
   }
 
-  // The copy button sits in the top-right corner, a line high.
+  // The copy button sits in the top-right corner, a line high, and the Claude
+  // button under it -- so the balloon is at least two lines high.
   const float icon = lineHeight * 0.8f;
   const float iconGap = pad;
+  const float textHeight = lineHeight * static_cast<float>(wrapped.size());
 
   // Top-left corner just below the character that the error points at.
   const Rectangle box = {anchorX, anchorBottom + 2.0f * g.zoom,
                          width + 2.0f * pad + iconGap + icon,
-                         lineHeight * static_cast<float>(wrapped.size()) + 2.0f * pad};
+                         std::max(textHeight, 2.0f * lineHeight) + 2.0f * pad};
   DrawCard(box, g.zoom, kErrorBg, kErrorCaret, 1.0f);
   errorBalloon_ = box;
 
@@ -3978,6 +4072,25 @@ void CodeBlock::DrawOverlay(const Viewport& viewport, FontStore& fonts) const {
     DrawRectangleRoundedLinesEx(front, 0.25f, 6, stroke, ink);
   }
 
+  // Claude's spark: rays of uneven length from a middle, in its orange.
+  const Rectangle ask = {button.x, button.y + lineHeight, icon, icon};
+  errorAsk_ = ask;
+  {
+    const bool    askHot = CheckCollisionPointRec(hover::Pointer(), ask);
+    const Color   spark = Fade(Color{217, 119, 87, 255}, askHot ? 1.0f : 0.8f);
+    const Vector2 middle = {ask.x + icon * 0.5f, ask.y + icon * 0.5f};
+    constexpr int   kRays = 11;
+    constexpr float kLength[kRays] = {1.0f, 0.78f, 0.92f, 0.7f, 0.96f, 0.82f,
+                                      1.0f, 0.74f, 0.9f,  0.8f, 0.86f};
+    for (int k = 0; k < kRays; ++k) {
+      const float turn = 6.2831853f * (static_cast<float>(k) + 0.3f) / kRays;
+      const float reach = icon * 0.5f * kLength[k];
+      const Vector2 tip = {middle.x + std::sin(turn) * reach, middle.y - std::cos(turn) * reach};
+      DrawLineEx(middle, tip, std::max(1.2f, icon * 0.13f), spark);
+      DrawCircleV(tip, std::max(0.6f, icon * 0.065f), spark);
+    }
+  }
+
   float baseline = box.y + pad + ascent;
   for (const std::string& line : wrapped) {
     text::Draw(fonts, Face::MainRegular, line, {box.x + pad, baseline}, messageEm, kErrorFg);
@@ -3989,6 +4102,14 @@ std::string CodeBlock::ErrorKey() const {
   const compiler::Diagnostic& error = program_.error();
   return error.message + "\n" + std::to_string(error.line) + ":" + std::to_string(error.column) +
          "\n" + error.secondary;
+}
+
+std::string CodeBlock::ErrorQuestion() const {
+  const compiler::Diagnostic& error = program_.error();
+  std::string said = error.message;
+  if (!error.secondary.empty()) said += " " + error.secondary;
+  return "b" + std::to_string(Id()) + " doesn't compile -- line " + std::to_string(error.line) +
+         ": \"" + said + "\" What's wrong, and how do I fix it?";
 }
 
 bool CodeBlock::ClickError(Vector2 screenPoint) {
@@ -4003,6 +4124,10 @@ bool CodeBlock::ClickError(Vector2 screenPoint) {
                                  : error.message + "\n" + error.secondary;
     SetClipboardText(text.c_str());
     copiedError_ = ErrorKey();
+    return true;
+  }
+  if (CheckCollisionPointRec(screenPoint, errorAsk_)) {
+    askAboutError_ = true;
     return true;
   }
   dismissedError_ = ErrorKey();

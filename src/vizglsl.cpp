@@ -166,6 +166,7 @@ std::string Stubs() {
       "uniform vec3 sbLimitsMax;\n"
       "bool sbUncut = false;\n"
       "vec4 sbTint = vec4(1.0);\n"
+      "void cutOutside(vec3 p) {}\n"
       "void emit(vec3 p, vec3 n, vec2 uv) {}\n"
       "void emit(vec3 p, vec3 n) {}\n"
       "vec2 sbScreen(vec3 p) { return vec2(0.0); }\n"
@@ -215,6 +216,67 @@ std::vector<std::string> Parts(const std::string& type, const clifford::Signatur
 }
 
 }  // namespace
+
+std::vector<Help> VizHelp(const std::string& vizType) {
+  const std::string type = vizType.substr(0, vizType.find('@'));
+  std::string in;
+  std::string out;
+  if (FunctionType(type, &in, &out)) {
+    return {
+        {"vec4 frag(vec2 at)",
+         "The colour of each pixel of the window, where `at` is the point that pixel shows "
+         "and `value(...)` is the function being drawn. It is the whole drawing: a "
+         "function's viz has no shape."},
+        {"float grab(vec2 at)",
+         "How far, in pixels, the point `at` is from what `frag` draws. Without it the "
+         "drawing cannot be pointed at."},
+        {out + " example(" + in + " x)",
+         "The body a function of this type is given when nobody wrote one, with `rand()` "
+         "started from the function's name. A type has one, in any one of its viz boxes."},
+    };
+  }
+  const std::string& t = type;
+  return {
+      {"void shape()",
+       "Lays down the geometry with `emit` (or `model(\"file.obj\")`), once rather than per "
+       "value. `shape2` to `shape4` add pieces, each with its own `vert2`, `frag2`..."},
+      {"void vert(" + t + " v, inout vec3 p, inout vec3 n)",
+       "Moves each vertex of the shape to where the value `v` puts it, changing its "
+       "position `p` and normal `n`. A piece the value does not want is folded away here."},
+      {"const int copies = 8;",
+       "Draws the shape that many times per value, laid down only once. `vert` then takes "
+       "`int copy` after the value, saying which copy it is placing."},
+      {"vec4 frag(" + t + " v, vec3 p, vec3 n, vec2 uv)",
+       "The colour of the surface at each point, given the value and the position, normal "
+       "and texture coordinate there (optional: without it the shape is lit in the value's "
+       "colour). `cutOutside(p);` in it leaves out whatever is outside the window's cuboid."},
+      {"vec3 position(" + t + " v)",
+       "Where the value is in the window, which is where its wires attach. Without it, "
+       "they attach at the origin."},
+      {"float grab(" + t + " v)",
+       "How far the pointer is from the drawn value, in pixels -- often "
+       "`length(sbScreen(at) - sbPointer)`. Without it the value cannot be pointed at."},
+      {t + " drag(" + t + " v)",
+       "What the value becomes while it is dragged, from the pointer's ray "
+       "(`sbRayOrigin`, `sbRayDir`). Without it the value cannot be dragged."},
+      {t + " example()",
+       "What a new `" + t + "` is given when nothing else says, with `rand()` started from "
+       "its name so it is the same each time. A type has one, in any one of its viz boxes."},
+  };
+}
+
+std::vector<Help> WindowHelp() {
+  return {
+      {"DisplayWindow(\"Name\", 3, top, bottom, true);",
+       "Declares a window that `Viz(Type, \"Name\")` draws into: flat (2), panned and zoomed, "
+       "or with depth (3), with Space's orbiting camera and light. `top` and `bottom` are "
+       "its background's colours, chosen from the name when left out, and a last `true` "
+       "gives a window with depth Space's cuboid."},
+      {"No functions yet",
+       "A box declaring a window defines nothing else for it so far. Its own furnishings, "
+       "camera, buttons and controls are planned."},
+  };
+}
 
 bool KnownWindow(const std::string& dw) {
   return std::find_if(std::begin(kWindows), std::end(kWindows),
@@ -873,9 +935,11 @@ Sources Assemble(const std::vector<std::string>& lines, const std::string& type,
       // point at infinity.
       "bool sbUncut = false;\n"
       // The walls, for a dw that has them: what falls outside is cut away, and
-      // what `example` puts a new value inside.
+      // what `example` puts a new value inside. `sbWalls` is 1 where the window
+      // draws them, which is where `cutOutside` cuts.
       "uniform vec3 sbLimitsMin;\n"
       "uniform vec3 sbLimitsMax;\n"
+      "uniform float sbWalls;\n"
       // Random numbers, as a box has them: each call moves the state on. In
       // `example` the state starts from the variable's name, so a variable gets
       // the same example every time.
@@ -941,6 +1005,11 @@ Sources Assemble(const std::vector<std::string>& lines, const std::string& type,
   const std::string tail = common;
 
   const std::string cap = std::to_string(kMeshCap);
+  // **`cutOutside(p)` in a `frag`**: what is outside the window's cuboid is not
+  // drawn there -- one comparison and a discard, and nothing where the window
+  // has no cuboid. Only a fragment can be thrown away, so in the other two
+  // programs, which a helper calling it may also be compiled into, it is empty.
+  const std::string noCut = "void cutOutside(vec3 p) {}\n";
   const auto computeHead = [&](const std::string& common) {
     return
       "#version 430\n"
@@ -960,7 +1029,7 @@ Sources Assemble(const std::vector<std::string>& lines, const std::string& type,
       "  sbMeshV[b + 6u] = uv.x; sbMeshV[b + 7u] = uv.y;\n"
       "}\n"
       "void emit(vec3 p, vec3 n) { emit(p, n, vec2(0.0)); }\n"
-      "void sbPut(int at, " + type + " v) {\n" + put + "}\n";
+      "void sbPut(int at, " + type + " v) {\n" + put + "}\n" + noCut;
   };
   const std::string stub =
       "void emit(vec3 p, vec3 n, vec2 uv) {}\n"
@@ -976,7 +1045,7 @@ Sources Assemble(const std::vector<std::string>& lines, const std::string& type,
       "out vec3 sbPV;\n"
       "out vec3 sbNV;\n"
       "out vec2 sbUvV;\n" +
-      common + stub;
+      common + stub + noCut;
   };
   // The light every viz gets unless it says otherwise: one directional light,
   // from over the viewer's shoulder so nothing goes black because the camera
@@ -1000,6 +1069,9 @@ Sources Assemble(const std::vector<std::string>& lines, const std::string& type,
       "uniform vec2 sbPictureSize;\n"
       "vec4 sbTint;\n" +
       common + stub +
+      "void cutOutside(vec3 p) {\n"
+      "  if (sbWalls > 0.5 && (any(lessThan(p, sbLimitsMin)) || any(greaterThan(p, sbLimitsMax)))) discard;\n"
+      "}\n"
       "vec4 sbLit(vec3 p, vec3 n) {\n"
       "  vec3 toEye = normalize(sbEye - p);\n"
       "  vec3 toLight = normalize(vec3(0.4, 0.85, 0.35));\n"

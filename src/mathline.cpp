@@ -815,11 +815,12 @@ bool ParseVizSigil(std::string_view line, std::string* type, std::string* window
 // `DisplayWindow("Circles", 2, vec3(0.9, 0.95, 1.0), vec3(0.7, 0.8, 0.9));` -- the
 // line that says the canvas has a window of that name, flat (2) or with depth
 // (3), and the two colours its background goes between, top to bottom; the
-// colours may be left out. Hand-parsed like the other sigils: a statement about
+// colours may be left out. Last, `true` if it has Space's cuboid -- walls,
+// floor and edges -- or `false`, the same as leaving it out. Hand-parsed like the other sigils: a statement about
 // the canvas, which never reaches a compiler. `dims` is whatever number was
 // written, for the build to say if it is not 2 or 3.
 bool ParseWindowSigil(std::string_view line, std::string* name, int* dims,
-                      std::vector<float>* colours) {
+                      std::vector<float>* colours, bool* cuboid) {
   std::size_t at = line.find_first_not_of(" \t");
   if (at == std::string_view::npos || line.compare(at, 14, "DisplayWindow(") != 0) return false;
   at += 14;
@@ -840,12 +841,20 @@ bool ParseWindowSigil(std::string_view line, std::string* name, int* dims,
   if (at == number) return false;
   const int written = std::atoi(std::string(line.substr(number, at - number)).c_str());
   std::vector<float> given;
+  bool               walls = false;
+  bool               said = false;   // `true` or `false` has been written: it is last
   for (;;) {
     skip();
     if (at < line.size() && line[at] == ')') break;
-    if (at >= line.size() || line[at] != ',') return false;
+    if (at >= line.size() || line[at] != ',' || said) return false;
     ++at;
     skip();
+    if (line.compare(at, 4, "true") == 0 || line.compare(at, 5, "false") == 0) {
+      walls = line.compare(at, 4, "true") == 0;
+      at += walls ? 4 : 5;
+      said = true;
+      continue;
+    }
     // A colour: `vec3(r, g, b)` or `Color(r, g, b)`, nought to one.
     std::size_t open = line.find('(', at);
     if (open == std::string_view::npos) return false;
@@ -877,6 +886,7 @@ bool ParseWindowSigil(std::string_view line, std::string* name, int* dims,
   *name = std::string(called);
   *dims = written;
   *colours = std::move(given);
+  *cuboid = walls;
   return true;
 }
 
@@ -1247,11 +1257,13 @@ static Line ParseCode(std::string_view source, const clifford::Signature& sig,
     std::string        called;
     int                dims = 0;
     std::vector<float> colours;
-    if (ParseWindowSigil(source, &called, &dims, &colours)) {
+    bool               cuboid = false;
+    if (ParseWindowSigil(source, &called, &dims, &colours, &cuboid)) {
       line.kind = Kind::Window;
       line.name = called;
       line.count = dims;
       line.numbers = std::move(colours);
+      line.cuboid = cuboid;
       line.latex = "\\mathrm{window}\\;\\text{" + called + "}";
       return line;
     }

@@ -1,17 +1,40 @@
 sketchbook 3
-view 250.977 683.464 0.859357
+view 1578.27 648.251 0.509997
 aspect 1.5
-block -269.069 -230.63 26 0 0 0 0 0 0 1
-> DisplayWindow("OrientedPga", 3, vec3(0.94, 0.95, 0.97), vec3(0.76, 0.80, 0.87));
-end
-block -269.069 -115.315 26 0 0 0 0 0 0 2
+block -269.069 -422.822 26 0 0 0 0 0 0 2
 > Cl(4,1);
+> 
+> DisplayWindow("OrientedPga", 3, vec3(0.94, 0.95, 0.97), vec3(0.76, 0.80, 0.87), true);
 > 
 > Una e0 = e4+e5;
 > Quad e1230 = e123 ^ (e4+e5);
+> Una randomUna = 0.337 * e1 + 0.791 * e2 + 0.510 * e3;// + 0.3454 * e0;
 > bool isFlat(Una u) {
 >   return u | e0 == 0.;
 > }
+> vec3 vec3FromTri(Tri t) {  
+>   float x = 0.5 * (t.e234 + t.e235);
+>   float y = 0.5 * (t.e134 + t.e135);
+>   float z = 0.5 * (t.e124 + t.e125);
+>   float w = abs(t.e123);
+>   return vec3(x / w, y / w, z / w);
+> }
+> Tri vec3ToTri(vec3 v) {
+>   return e123 + v.x * (e234 + e235) + v.y * (e134 + e135) + v.z * (e124 + e125);
+> }
+val vec3FromTri:t.e123 0.61
+val vec3FromTri:t.e124 -0.57
+val vec3FromTri:t.e134 0.77
+val vec3FromTri:t.e234 0.77
+val vec3FromTri:t.e125 -0.65
+val vec3FromTri:t.e135 -0.46
+val vec3FromTri:t.e235 -0.42
+val vec3FromTri:t.e145 0.64
+val vec3FromTri:t.e245 0.09
+val vec3FromTri:t.e345 0.67
+val vec3ToTri:v.x 0
+val vec3ToTri:v.y 0
+val vec3ToTri:v.z 0
 end
 block -2306.3 -230.63 26 0 0 0 0 0 0 3
 > // The raindrop's outline in a plane through its axis, from the tip at the top
@@ -37,8 +60,8 @@ block -2306.3 -230.63 26 0 0 0 0 0 0 3
 > // The raindrop as triangles, for a viz's shape. Each normal is the outline's
 > // own, turned with it: across the outline's slope, pointing out.
 > void emitRaindrop() {
->   const int around = 24;
->   const int down = 16;
+>   const int around = 15;
+>   const int down = 7;
 >   for (int i = 0; i < around; ++i) {
 >     for (int j = 0; j < down; ++j) {
 >       vec2 c[4] = vec2[4](vec2(i, j), vec2(i + 1, j), vec2(i + 1, j + 1), vec2(i, j + 1));
@@ -64,35 +87,50 @@ val raindropSide:t 0.285
 val raindrop:uv.x -0.463
 val raindrop:uv.y -0.906
 end
-block -230.63 615.014 26 0 0 0 0 0 0 4
+block -269.069 768.768 26 0 0 0 0 0 0 4
 > Viz(Una, "OrientedPga");
 > // For now every Una is one raindrop, at the origin, pointing up.
 > void shape() { emitRaindrop(); }
 > 
-> const int copies = 2;
+> const int copies = 64; //square number
 > void vert(Una v, int copy, inout vec3 p, inout vec3 n) {
->   p = p + (copy == 0 ? vec3(0., 0.,0.) : vec3(0.6, 0.0,0.));
+>   Una vN = v / sqrt(v|v); // v normalized
+>   // p = p + (copy == 0 ? vec3(0., 0.,0.) : vec3(0.6, 0.0,0.));
+>   Bi l = e123 | vN;
+>   Una u1 = l | randomUna;
+>   Una u2 = l | u1;
+>   Bi b1 = e0 ^ (u1 / sqrt(u1|u1));
+>   Bi b2 = e0 ^ (u2 / sqrt(u2|u2));
+>   // Tri start = l ^ vN; start = start / (start.e123);
 >   
->   Tri polarity = e1230 | v;
->   //if you give a non-PGA element it should make a 
+>   float copiesSqrt = sqrt(copies);
+>   vec2 xy = vec2( mod(copy, copiesSqrt), floor(copy / copiesSqrt)) - floor(copiesSqrt / 2.0);
+>   
+>   Even dq = toEven(vN * e2); dq.e += 1.;
+>   dq.e12 += dq.e == 0. ? 0. : 1.;
+>   dq = (1. + xy.x * b1 + xy.y * b2) * dq;
+>   p = vec3FromTri( dq >> vec3ToTri(p * 0.4) );
+>   p = v|v == 0. ? vec3(0.,0.,0.) : p;
 > }
+> 
 end
-block 1076.28 615.014 26 0 0 0 0 0 0 5
-> Una a;
-val a.e1 -0.16
-val a.e2 -0.44
-val a.e3 -0.09
-val a.e4 0.73
-val a.e5 0.34
+block 1306.91 807.206 26 0 0 0 0 0 0 5
+> Una a = e1;
 end
-axis 1 0 0 -0.919558 5.68445 2 1 0
-ref 2 size
-ref 2 raindropSide:t
-ref 2 raindropSide:a
-ref 2 raindropSide:s
-ref 2 raindrop:turn
-shader 1 0 0 2 0 0 4 1
-space 2 1 0 0 4 0.0500001 -0.29 16 1 1 1 OrientedPga 0 0 6
-point 4 a
-space 2 1 0 0 1 1.09 -0.25 16 1 1 1 OrientedPga 0 0 6
-point 1 e0
+axis 1 0 0 -0.919558 5.68445 1 1 0
+ref 1 size
+ref 1 raindropSide:t
+ref 1 raindropSide:a
+ref 1 raindropSide:s
+ref 1 raindrop:turn
+axis 1 0 0 0 4 0 1 0
+ref 0 vec3FromTri:x
+ref 0 vec3FromTri:y
+ref 0 vec3FromTri:z
+ref 0 vec3FromTri:w
+shader 1 0 0 1 0 0 4 1
+space 2 1 0 0 0 -0.1 -1.12298 8.69975 1 1 1 OrientedPga 0 0 6
+point 0 e0
+point 0 randomUna
+space 2 0 1614.41 807.206 3 -2.01 -0.682981 17.223 1 1 1.98198 OrientedPga 0 0 6
+point 3 a

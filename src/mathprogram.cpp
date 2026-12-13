@@ -55,8 +55,10 @@ std::string WithoutType(const std::string& raw, const std::string& type) {
 // constructor to overload, so the algebra writes a widening function per type
 // and the declaration is what calls it.
 //
-// Only the right-hand side is touched, and only as far as the semicolon, so a
-// comment at the end of the line stays a comment and nothing else moves.
+// Only the right-hand side is touched, and only as far as its semicolon -- the
+// first outside any bracket -- so a comment at the end of the line stays a
+// comment, and a second statement on the line (`Even q = a * b; q.e += 1.;`)
+// stays a statement of its own.
 std::string Widened(const std::string& assignment, const std::string& type) {
   const std::size_t at = assignment.find('=');
   if (at == std::string::npos) return assignment;
@@ -67,16 +69,25 @@ std::string Widened(const std::string& assignment, const std::string& type) {
     trailing = " " + rest.substr(comment);
     rest = rest.substr(0, comment);
   }
-  std::size_t end = rest.find_last_not_of(" \t");
-  if (end == std::string::npos) return assignment;
-  if (rest[end] == ';') {
-    if (end == 0) return assignment;
-    end = rest.find_last_not_of(" \t", end - 1);
-    if (end == std::string::npos) return assignment;
+  std::string after;
+  {
+    int depth = 0;
+    for (std::size_t i = 0; i < rest.size(); ++i) {
+      const char c = rest[i];
+      if (c == '(' || c == '[') ++depth;
+      if (c == ')' || c == ']') --depth;
+      if (c == ';' && depth == 0) {
+        after = rest.substr(i + 1);
+        rest = rest.substr(0, i);
+        break;
+      }
+    }
   }
+  const std::size_t end = rest.find_last_not_of(" \t");
+  if (end == std::string::npos) return assignment;
   const std::size_t begin = rest.find_first_not_of(" \t");
   return assignment.substr(0, at + 1) + " to" + type + "(" + rest.substr(begin, end + 1 - begin) +
-         ");" + trailing;
+         ");" + after + trailing;
 }
 
 // The number a variable is given, when it is given nothing but a number:
@@ -192,6 +203,30 @@ bool IsConstDeclaration(const std::string& raw) {
 // The same widening for what a function returns: `return 1.0 + b;` out of a
 // function that returns an `Even` makes a `ScalarBi`, and it fits. Every
 // `return` on the line, since `if (c) return a; else return b;` is one line.
+// The multivector type a line declares and gives a value to, which is what its
+// value is widened to -- read from its first statement, so a second on the
+// same line does not hide it. Empty if it declares none.
+std::string WidensTo(const std::string& raw, const mathline::Line& line,
+                     const clifford::Signature& signature) {
+  mathline::Line first = line;
+  int            depth = 0;
+  for (std::size_t i = 0; i < raw.size(); ++i) {
+    const char c = raw[i];
+    if (c == '/' && i + 1 < raw.size() && raw[i + 1] == '/') break;
+    if (c == '(' || c == '[') ++depth;
+    if (c == ')' || c == ']') --depth;
+    if (c == ';' && depth == 0) {
+      if (raw.find_first_not_of(" \t", i + 1) != std::string::npos &&
+          raw.compare(raw.find_first_not_of(" \t", i + 1), 2, "//") != 0) {
+        first = mathline::Parse(raw.substr(0, i + 1), signature);
+      }
+      break;
+    }
+  }
+  if (first.kind != mathline::Kind::Declaration || !first.hasInitialiser) return {};
+  return mathline::IsMultivectorType(first.type, signature) ? first.type : std::string();
+}
+
 std::string WidenedReturns(std::string raw, const std::string& type) {
   std::string trailing;
   if (const std::size_t comment = raw.find("//"); comment != std::string::npos) {
@@ -1482,6 +1517,7 @@ void Program::Rebuild(const std::vector<std::string>& lines, const Canvas& canva
       window_.name = sigil.name;
       window_.dims = sigil.count;
       window_.colours = static_cast<int>(sigil.numbers.size() / 3);
+      window_.cuboid = sigil.cuboid;
       for (int k = 0; k < 3 && sigil.numbers.size() >= 3; ++k) window_.top[k] = sigil.numbers[static_cast<std::size_t>(k)];
       for (int k = 0; k < 3 && sigil.numbers.size() >= 6; ++k) window_.bottom[k] = sigil.numbers[static_cast<std::size_t>(3 + k)];
     }
@@ -1530,6 +1566,14 @@ void Program::Rebuild(const std::vector<std::string>& lines, const Canvas& canva
     functions_.clear();
     fail(windowLine_, "a window is flat or has depth: `DisplayWindow(\"" + window_.name +
                           "\", 2);` or `DisplayWindow(\"" + window_.name + "\", 3);`");
+    importKey_ = CurrentKey(canvas);
+    return;
+  }
+  if (windowLine_ >= 0 && window_.cuboid && window_.dims != 3) {
+    variables_.clear();
+    functions_.clear();
+    fail(windowLine_, "only a window with depth has a cuboid: `DisplayWindow(\"" + window_.name +
+                          "\", 3, true);`");
     importKey_ = CurrentKey(canvas);
     return;
   }
@@ -2024,9 +2068,22 @@ void Program::Rebuild(const std::vector<std::string>& lines, const Canvas& canva
     // written, with a knob for each free real in it.
     if (const int other = otherAt(thisLine); other >= 0) {
       std::string written = raw;
-      if (thisLine != otherSpans[static_cast<std::size_t>(other)].first) {
-        knobInside(raw, line, thisLine, otherNames[static_cast<std::size_t>(other)],
-                   otherSpans[static_cast<std::size_t>(other)].first, &written);
+      const int headLine = otherSpans[static_cast<std::size_t>(other)].first;
+      if (thisLine != headLine) {
+        knobInside(raw, line, thisLine, otherNames[static_cast<std::size_t>(other)], headLine,
+                   &written);
+        // Widened as a declaration or a return in a function of one argument
+        // is: what shape a function has makes no difference to whether a value
+        // fits the type it is written into.
+        if (const std::string to = WidensTo(raw, line, signature); !to.empty()) {
+          written = Widened(written, to);
+        }
+        const std::string& head = lines[static_cast<std::size_t>(headLine)];
+        const std::size_t  start = head.find_first_not_of(" \t");
+        const std::size_t  stop = start == std::string::npos ? start : head.find_first_of(" \t(", start);
+        const std::string  returns =
+            start == std::string::npos ? std::string() : head.substr(start, stop - start);
+        if (mathline::IsMultivectorType(returns, signature)) written = WidenedReturns(written, returns);
       }
       hoisted[static_cast<std::size_t>(thisLine)] = written;
       shaderFunctions += written + "\n";
@@ -2083,9 +2140,8 @@ void Program::Rebuild(const std::vector<std::string>& lines, const Canvas& canva
         // A declaration inside a function is widened like one at the top level:
         // where a value is written makes no difference to whether it fits. So is
         // what the function returns, into the type it says it returns.
-        const bool widens = line.kind == mathline::Kind::Declaration && line.hasInitialiser &&
-                            mathline::IsMultivectorType(line.type, signature);
-        std::string written = widens ? Widened(raw, line.type) : raw;
+        const std::string widenTo = WidensTo(raw, line, signature);
+        std::string       written = widenTo.empty() ? raw : Widened(raw, widenTo);
         if (thisLine != found.first &&
             mathline::IsMultivectorType(found.head.returnType, signature)) {
           written = WidenedReturns(written, found.head.returnType);

@@ -23,6 +23,7 @@
 #include "hover.h"
 #include "theme.h"
 #include "touch.h"
+#include "boxhelp.h"
 #include "resetview.h"
 #include "windowname.h"
 #include "wayback.h"
@@ -1373,12 +1374,29 @@ void App::DevKeysStep() {
       TraceLog(LOG_INFO, "DEVKEYS-GRIP %.1f,%.1f %.1fx%.1f -> %.1f,%.1f %.1fx%.1f", was.x, was.y,
                was.width, was.height, now.x, now.y, now.width, now.height);
     }
-    else devKeysBlock_->DevKeys(key);
+    else {
+      devKeysBlock_->DevKeys(key);
+      if (devKeysBlock_->TakeAskAboutError()) AskClaudeAbout(*devKeysBlock_);
+    }
   }
   for (const std::string& line : devKeysBlock_->Lines()) {
     TraceLog(LOG_INFO, "DEVKEYS: %s", line.c_str());
   }
   devKeysBlock_ = nullptr;
+}
+
+void App::OpenConversation() {
+  SetFocus(nullptr);
+  const Vector2 size = ChatPanel::DefaultSize();
+  const Vector2 at = FindGap(size, WindowRects());
+  chats_.New({at.x + size.x * 0.5f, at.y + size.y * 0.5f}, viewport_.Zoom());
+  CentreOn({at.x, at.y, size.x, size.y});
+}
+
+void App::AskClaudeAbout(const CodeBlock& block) {
+  const std::string question = block.ErrorQuestion();
+  OpenConversation();
+  chats_.Say(question, "");
 }
 
 void App::DevChat(const std::string& actions) {
@@ -2634,11 +2652,7 @@ void App::Update() {
       break;
     }
     case MenuAction::AskClaude: {
-      SetFocus(nullptr);
-      const Vector2 size = ChatPanel::DefaultSize();
-      const Vector2 at = FindGap(size, WindowRects());
-      chats_.New({at.x + size.x * 0.5f, at.y + size.y * 0.5f}, viewport_.Zoom());
-      CentreOn({at.x, at.y, size.x, size.y});
+      OpenConversation();
       menu_.Close();
       break;
     }
@@ -2734,6 +2748,7 @@ void App::Update() {
       chats_.ItemAt(GetMousePosition(), viewport_) < 0) {
     for (auto it = codeBlocks_.rbegin(); it != codeBlocks_.rend() && !consumed; ++it) {
       consumed = (*it)->ClickError(GetMousePosition());
+      if ((*it)->TakeAskAboutError()) AskClaudeAbout(**it);
     }
   }
   // A bool's checkbox is pressed, not typed into: asked before a press could put
@@ -3174,6 +3189,7 @@ void App::Draw() {
   // The name of the window being pointed at, over every window so none covers it.
   windowname::Draw(fonts_);
   resetview::Draw(fonts_, hover::Pointer());
+  boxhelp::Draw(fonts_, hover::Pointer());
 
   if (lassoActive_) DrawLasso(lasso_);
   DrawWayBack();

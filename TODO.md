@@ -13,10 +13,11 @@ background's two colours. Still to come:
   What a press reaches is open: a uniform every viz in the window reads, or a
   function in the declaring box.
 - **Its own furnishings**, drawn by the window rather than by a value: Space's
-  cuboid, sky and walls; a grid; axes; a unit circle. Probably a `shape()` in the
+  sky; a grid; axes; a unit circle. (Space's cuboid is said already: a last
+  `true`.) Probably a `shape()` in the
   declaring box, drawn behind everything.
-- **A cut**: what falls outside a region is not drawn (Space's `cullOutside`),
-  with the region and whether it starts on.
+- **A cut**: a region other than the cuboid, and whether the window cuts by
+  itself, as Space does (today a viz cuts, with `cutOutside(p)`).
 - **The camera**: where it starts and how far it may go (Space's yaw, pitch and
   distance; a flat window's middle and zoom); orthographic with depth (the
   Surface's and the colour Cube's); turned as a ball (the Volume's) rather than

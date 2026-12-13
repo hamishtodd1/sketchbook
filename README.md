@@ -53,6 +53,7 @@ it, then use the arrow keys.
 | Right-drag a number line | Scroll that axis |
 | Right-drag, or two-finger drag, a 3D window | Turn it |
 | Left-drag inside a volume | Pan the cloud within its cube: its `vec3` argument is the cube's middle, and moves; a sphere filled with the cloud's colour there marks it while you point at the volume, pan, or point at the argument in the box |
+| Hold the pointer on the rim of a viz box, or of a box with `DisplayWindow(...)` | A list of the functions it can define, each with two sentences |
 | Hover a window once you have panned, zoomed or turned it | Reset view, above its top-right corner: the view back as it opened (a volume's argument too) |
 | Hover a number line with a value off its ends | Reset view, above its top-right corner: fits the line to everything on it |
 | Drag across a box's text | Highlight it |
@@ -68,6 +69,9 @@ it, then use the arrow keys.
 | `Ctrl`+`Y` or `Ctrl`+`Shift`+`Z` | Redo -- the box's own with a caret, the canvas's without |
 | `Ctrl`+`A` | Select all of the box |
 | `Left` / `Right` with something highlighted | Put the highlight down, the caret at its start / end (at every caret) |
+| `Ctrl`+`Home` / `Ctrl`+`End` in a box | The caret to the start / end of the box |
+| `Ctrl`+`Up` / `Ctrl`+`Down` in a box | The caret up / down seven lines, or to the top / bottom |
+| `Alt`+`Up` / `Alt`+`Down` | Move the caret's line, or the highlighted lines, up / down one |
 | `Tab` / `Shift`+`Tab`, `Ctrl`+`/` | Indent, outdent, comment the highlighted lines |
 | `Ctrl`+`D` | Highlight the name at the caret; again, add the next place it is written, with a caret of its own |
 | `Ctrl`+`Shift`+`D` | Skip: let go of the newest highlight and take the next one instead |
@@ -80,6 +84,7 @@ it, then use the arrow keys.
 | Drag a picture's other corners | Crop it |
 | Drop a file on the window | A picture, a video, or a canvas to open |
 | `Ctrl`+`S` / `Ctrl`+`O` | Save / open a canvas |
+| Click the orange spark in an error balloon | Open a conversation with Claude that asks what is wrong and how to fix it |
 | `Esc` | The menu, in two columns when there is room: canvases (new, recent, save, open, insert) and slides; then a conversation with Claude, recording and its camera and microphone, how boxes read, the API key, fullscreen and VR |
 
 Canvases save themselves as you work. A canvas that never came from a file is

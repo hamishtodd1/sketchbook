@@ -65,6 +65,8 @@ struct Line {
   // Window: its background's two colours, three numbers each, if they were
   // given -- none, three or six.
   std::vector<float> numbers;
+  // Window: `true` among its arguments -- it has Space's cuboid.
+  bool        cuboid = false;
   // Viz: the window was named without its quotes, `Viz(Tri, Space);`, which is
   // a mistake to report rather than a line to compile.
   bool        unquoted = false;

@@ -20,6 +20,32 @@ fits it.
   knob. Point at a square: it and its input are boxed and joined, the input is
   wired to `t` and the square to the return line. Ctrl-drag one of the inputs
   off the line: all 24 come out together onto a new line.
+- **What a viz box can define.** Hold the pointer still on the edge of a viz
+  box (Oriented Pga's `Viz(Una, ...)` box): after half a second a dark card
+  beside the pointer lists `shape`, `vert`, `copies`, `frag`, `position`,
+  `grab`, `drag` and `example`, with `Una` in their heads. On the
+  `DisplayWindow` box: what the declaration takes. On LieCircleGeometry's or
+  the vizes sketch's `Viz(RToR, "Plot")`: `frag`, `grab`, `example`. Pressing on
+  the rim still moves the box, and the card goes.
+- **A declared window's cuboid.** In Oriented Pga add `, true` as the last
+  argument of `DisplayWindow(...)`: the window gets Space's walls, floor and
+  edges. Make `size` 3 and add `vec4 frag(Una v, vec3 p, vec3 n, vec2 uv) {
+  cutOutside(p); return sbLit(p, n); }` to the viz box: the raindrops stop at
+  the walls. With 2 instead of 3, the line is an error.
+- **Widening in `vert`.** In Oriented Pga's viz box, `Even quat = vN * e2; quat.e += 1.;`
+  (no `toEven`) compiles, and the raindrops look as they did with it.
+- **Ask Claude from an error.** Make a box fail (`float b = a +* 2.0;`): the
+  balloon has an orange spark under its copy button. Click it: a conversation
+  opens nearby, already asking what is wrong with that box, and Claude
+  answers. (Costs one question, about 8 cents.)
+- **Ctrl with Home, End, Up and Down.** In a long box (the vizes sketch's
+  Volume viz), Ctrl+Home puts the caret at the very start, Ctrl+End at the very
+  end; Ctrl+Up and Ctrl+Down jump seven lines, stopping at the top or bottom.
+  With Shift held, each highlights.
+- **Alt+Up and Alt+Down move lines.** In a box, put the caret on a line and
+  press Alt+Up: the line swaps with the one above, the caret still on it.
+  Highlight across two lines and press Alt+Down twice: both move down two, still
+  highlighted. Ctrl+Z puts each move back.
 - **Left and Right put a highlight down.** Highlight a word (double-click, or
   Shift+arrows), press Right: the caret is at its end, nothing highlighted;
   again with Left: at its start. With Ctrl+D's several highlights, every one

@@ -221,6 +221,11 @@ class App {
   Vector2 FindGap(Vector2 size, const std::vector<Rectangle>& taken);
   // Glides the camera to centre a rectangle of the canvas, unless it already is.
   void    CentreOn(Rectangle world);
+  // A new conversation in the nearest gap to the middle of the view, the view
+  // gliding to it, the caret in it -- as the menu's Ask Claude makes one.
+  void    OpenConversation();
+  // One that starts by asking about a box's compile error: its Claude button.
+  void    AskClaudeAbout(const CodeBlock& block);
 
   // --- Claude's tools on the canvas (app_tools.cpp) ------------------------
   //

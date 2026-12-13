@@ -85,6 +85,7 @@ VizGpu::Slots VizGpu::Find(unsigned int program) const {
   s.mode = at("sbMode");
   s.one = at("sbOne");
   s.cut = at("sbCut");
+  s.walls = at("sbWalls");
   s.limitsMin = at("sbLimitsMin");
   s.limitsMax = at("sbLimitsMax");
   s.pixel = at("sbPixel");
@@ -291,6 +292,7 @@ void VizGpu::Set(const VizFrame& frame, const Slots& at, int count) const {
   SetInt(at.stride, Stride());
   SetInt(at.count, count);
   SetFloat(at.cut, frame.cut ? 1.0f : 0.0f);
+  SetFloat(at.walls, frame.walls ? 1.0f : 0.0f);
   SetVec3(at.limitsMin, frame.limitsMin);
   SetVec3(at.limitsMax, frame.limitsMax);
   SetFloat(at.pixel, frame.pixel);

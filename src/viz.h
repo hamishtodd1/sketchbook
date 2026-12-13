@@ -56,6 +56,9 @@ struct VizFrame {
   float   pixel = 0.0f;         // a pixel of chrome, in the dw's units, in a flat dw
   // The walls, for a dw that has them: what falls outside is not drawn.
   bool    cut = false;
+  // Whether it draws them -- Space and Spacetime, and a declared window with a
+  // cuboid -- which is where a viz's `cutOutside(p)` cuts.
+  bool    walls = false;
   Vector3 limitsMin{};
   Vector3 limitsMax{};
   // What the window shows under its values, for a dw that has something there:
@@ -107,7 +110,7 @@ class VizGpu {
   struct Slots {
     int viewProj = -1, eye = -1, size = -1, pointer = -1, rayOrigin = -1, rayDir = -1;
     int stride = -1, count = -1, piece = -1, mode = -1, one = -1;
-    int cut = -1, limitsMin = -1, limitsMax = -1, pixel = -1, seed = -1;
+    int cut = -1, walls = -1, limitsMin = -1, limitsMax = -1, pixel = -1, seed = -1;
     int picture = -1, pictureSize = -1;
     // The knobs it takes from its sketch: uniform, and where it is.
     std::vector<std::pair<std::string, int>> knobs;
