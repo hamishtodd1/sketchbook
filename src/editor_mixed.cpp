@@ -5,12 +5,14 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <random>
 #include <sstream>
 
 #include "raymath.h"
+#include "settings.h"
 #include "rlgl.h"
 #include "screen.h"
 #include "solid.h"
@@ -18,8 +20,7 @@
 namespace sb {
 namespace {
 
-// A cartoon eye: the white, the iris, the pupil and a glint, a dark rim, and a
-// lid that comes down from the top. Every edge coverage, as everywhere else.
+// The flat pass-through vertex shader the matte uses.
 const char* kEyeVertex = R"(#version 330
 in vec3 vertexPosition;
 in vec2 vertexTexCoord;
@@ -33,31 +34,110 @@ void main() {
   gl_Position = mvp * vec4(vertexPosition, 1.0);
 }
 )";
+
+// **The headset with its front cut off**: the obscuring pill, the eyes at
+// its back. Drawn on its open front only, the ray through each pixel followed
+// in, in the headset's own axes (x right, y up, z back): to the nearer eye,
+// or else to the inside wall it meets. A ray that would reach them only
+// through a side never comes in by the front, so from the side the eyes are
+// hidden and the video shows. Each eye a ball: the iris, the pupil and a glint
+// about the way it looks, the lid over its top as far as `lid` says.
+const char* kEyeBallVertex = R"(#version 330
+in vec3 vertexPosition;
+in vec4 vertexColor;
+uniform mat4 mvp;
+out vec3 world;
+void main() {
+  world = vertexPosition;
+  gl_Position = mvp * vec4(vertexPosition, 1.0);
+}
+)";
 const char* kEyeFragment = R"(#version 330
-in vec2 fragTexCoord;
-in vec4 fragColor;
-uniform vec2 pupil;     // where it looks: -1 to 1, across and up
-uniform float lid;      // 0 open, 1 shut
-uniform float aspect;   // the eye's width over its height
+in vec3 world;
+uniform vec3 viewer;                 // the phone, in the room
+uniform vec3 origin, axisX, axisY, axisZ;   // the headset's axes in the room
+uniform vec3 boxLow, boxHigh;        // the pill's bounds, in them; open at boxLow.z
+uniform vec3 eye0, eye1;             // the eyes' middles, in them
+uniform vec3 gaze0, gaze1;           // the way each looks, unit, in them
+uniform float radius;
+uniform float lid;                   // 0 open, 1 shut
 out vec4 finalColor;
 float cover(float d) { return clamp(0.5 - d / max(fwidth(d), 1e-6), 0.0, 1.0); }
-void main() {
-  // Across the eye in units of half its height, so round things come out round.
-  vec2 p = vec2((fragTexCoord.x * 2.0 - 1.0) * aspect, fragTexCoord.y * 2.0 - 1.0);
-  float outline = length(p / vec2(aspect, 1.0)) - 1.0;
-  vec2 look = pupil * vec2(aspect - 0.6, 0.45);
-  float iris = length(p - look) - 0.55;
-  float dark = length(p - look) - 0.25;
-  float glint = length(p - look - vec2(0.14, 0.16)) - 0.08;
-  float edge = 1.0 - 2.0 * lid;   // the lid's edge, coming down
-  vec3 colour = vec3(0.97);
-  colour = mix(colour, vec3(0.30, 0.50, 0.80), cover(iris));
-  colour = mix(colour, vec3(0.05), cover(dark));
+vec3 local(vec3 p) { p -= origin; return vec3(dot(p, axisX), dot(p, axisY), dot(p, axisZ)); }
+
+// An eye seen along the ray: its colour, and how much of the pixel it covers;
+// `t` how far along the ray its surface is.
+vec4 eye(vec3 o, vec3 d, vec3 c, vec3 gaze, out float t) {
+  vec3 oc = o - c;
+  float b = dot(oc, d);
+  float closest = sqrt(max(dot(oc, oc) - b * b, 0.0));
+  float inside = cover(closest - radius);
+  t = -b - sqrt(max(radius * radius - closest * closest, 0.0));
+  vec3 n = normalize(o + d * t - c);
+  float from = acos(clamp(dot(n, gaze), -1.0, 1.0));
+  vec3 light = normalize(-d + vec3(0.0, 0.6, 0.0));
+  float glint = acos(clamp(dot(n, normalize(gaze + light * 0.35)), -1.0, 1.0)) - 0.10;
+  vec3 colour = vec3(0.96);
+  colour = mix(colour, vec3(0.30, 0.50, 0.80), cover(from - 0.50));
+  colour = mix(colour, vec3(0.04), cover(from - 0.22));
   colour = mix(colour, vec3(1.0), cover(glint));
-  colour = mix(colour, vec3(0.93, 0.78, 0.66), cover(edge - p.y));
-  colour = mix(colour, vec3(0.22, 0.13, 0.10), cover(abs(p.y - edge) - 0.05) * step(0.02, lid));
-  colour = mix(colour, vec3(0.12), cover(abs(outline) - 0.06));
-  finalColor = vec4(colour, cover(outline - 0.06)) * fragColor;
+  float edge = 1.0 - 2.0 * lid;
+  colour = mix(colour, vec3(0.93, 0.78, 0.66), cover(edge - n.y));
+  colour = mix(colour, vec3(0.22, 0.13, 0.10), cover(abs(n.y - edge) - 0.05) * step(0.02, lid));
+  colour *= 0.55 + 0.45 * max(dot(n, light), 0.0);
+  colour = mix(colour, vec3(0.12), 1.0 - cover(closest - radius * 0.94));
+  return vec4(colour, inside);
+}
+
+void main() {
+  vec3 o = local(viewer);
+  vec3 d = normalize(local(world) - o);
+  if (d.z <= 0.0) discard;   // seen from inside the headset: not coming in
+  // **A pill**: across, a stadium -- the points within `r` of a segment
+  // `half` long either side of its middle -- open at the front, closed at the
+  // back. The front opening is that shape, its edge as coverage.
+  vec2 mid = vec2(0.0, (boxLow.y + boxHigh.y) * 0.5);
+  float r = (boxHigh.y - boxLow.y) * 0.5;
+  float half_ = max((boxHigh.x - boxLow.x) * 0.5 - r, 0.0);
+  float tIn = (boxLow.z - o.z) / d.z;
+  vec2 q = (o + d * tIn).xy - mid;
+  float rim = length(vec2(max(abs(q.x) - half_, 0.0), q.y)) - r;
+  float opening = cover(rim);
+  if (opening <= 0.0) discard;
+  // Out through its side: the stadium is a box and two discs, and the ray
+  // leaves their union -- convex -- when it leaves the last of them.
+  vec2 o2 = o.xy - mid, d2 = d.xy;
+  float side = -1e9;
+  {
+    vec2 lo = vec2(-half_, -r), hi = vec2(half_, r);
+    vec2 inv = 1.0 / (abs(d2) + 1e-9) * sign(d2 + 1e-12);
+    vec2 t1 = (lo - o2) * inv, t2 = (hi - o2) * inv;
+    float tNear = max(min(t1.x, t2.x), min(t1.y, t2.y));
+    float tFar = min(max(t1.x, t2.x), max(t1.y, t2.y));
+    if (tFar >= tNear) side = max(side, tFar);
+  }
+  for (int k = 0; k < 2; ++k) {
+    vec2 oc = o2 - vec2(k == 0 ? -half_ : half_, 0.0);
+    float a = dot(d2, d2), b = dot(oc, d2), c = dot(oc, oc) - r * r;
+    float disc = b * b - a * c;
+    if (disc >= 0.0 && a > 1e-12) side = max(side, (-b + sqrt(disc)) / a);
+  }
+  if (dot(d2, d2) < 1e-12) side = 1e9;   // straight in: only the back
+  float tBack = (boxHigh.z - o.z) / d.z;
+  float out_ = min(side, tBack);
+  vec3 p = o + d * out_;
+  // The inside: very light grey, the back a shade lighter, deeper a little
+  // darker.
+  float depth = clamp((p.z - boxLow.z) / (boxHigh.z - boxLow.z), 0.0, 1.0);
+  vec3 colour = vec3(tBack <= side ? 0.90 : 0.84) * (1.0 - 0.12 * depth);
+  // The eyes, the farther first.
+  float t0, t1;
+  vec4 a = eye(o, d, eye0, gaze0, t0);
+  vec4 b = eye(o, d, eye1, gaze1, t1);
+  if (t0 > t1) { vec4 s = a; a = b; b = s; }
+  colour = mix(colour, b.rgb, b.a);
+  colour = mix(colour, a.rgb, a.a);
+  finalColor = vec4(colour, opening);
 }
 )";
 
@@ -81,11 +161,16 @@ void main() {
 )";
 
 // How the virtual is drawn over the real.
-constexpr float  kEyeForward = 0.092f;   // the headset's front, ahead of the eyes
+// The eyes where yours are (the head is between them), and the headset round
+// them: the obscuring pill, open at the front, the eyes at its back.
 constexpr float  kEyeApart = 0.031f;     // each eye from the middle
-constexpr float  kEyeUp = 0.004f;
-constexpr float  kEyeWidth = 0.042f;
-constexpr float  kEyeHeight = 0.032f;
+constexpr float  kEyeUp = 0.044f;
+constexpr float  kEyeRadius = 0.018f;    // each eye a ball this big
+constexpr float  kHeadsetFront = 0.0371f; // the headset's front, ahead of the eyes
+constexpr float  kHeadsetBack = 0.0081f;   // its back, behind the eyes' middles
+constexpr float  kHeadsetHalfWide = 0.064125f;
+constexpr float  kHeadsetHalfTall = 0.02875f;
+constexpr float  kHeadsetUp = 0.034f;      // its middle: 1 cm below the eyes
 constexpr float  kRestingLid = 0.12f;
 constexpr double kBlinkLength = 0.16;
 // The eyes move to something nearer the way the head faces only once it has
@@ -140,7 +225,7 @@ bool Laser(const xr::Body& body, Vector3* from, Vector3* to, bool* onScreen) {
 Vector3 EyeCentre(const xr::Body& body, int which) {
   const float side = which == 0 ? -kEyeApart : kEyeApart;
   return Vector3Add(At(body.headPose.position),
-                    Turn(body.headPose, {side, kEyeUp, -kEyeForward}));
+                    Turn(body.headPose, {side, kEyeUp, 0.0f}));
 }
 
 }  // namespace
@@ -168,15 +253,21 @@ bool Editor::OpenMixed() {
     }
   }
   if (screenWidth_ <= 0 || screenHeight_ <= 0) return false;
+  // The picture's lag: this recording's own, once nudged; else the last one
+  // nudged to -- the same camera runs about as far behind every time; else a
+  // webcam's: this laptop's ran 110 and 130 ms behind the head, measured.
+  constexpr double kWebcamLag = 0.12;
+  lag_ = kWebcamLag;
   std::ifstream lag(std::filesystem::path(folder_) / "phonelag.txt", std::ios::binary);
-  if (lag) lag >> lag_;
+  if (lag) {
+    lag >> lag_;
+  } else if (const std::string usual = settings::Value("cameralag"); !usual.empty()) {
+    lag_ = std::clamp(std::atof(usual.c_str()), -1.0, 2.0);
+  }
 
   matteShader_ = LoadShaderFromMemory(kEyeVertex, kMatteFragment);
   matteWhiteLoc_ = GetShaderLocation(matteShader_, "overWhite");
-  eyeShader_ = LoadShaderFromMemory(kEyeVertex, kEyeFragment);
-  eyePupilLoc_ = GetShaderLocation(eyeShader_, "pupil");
-  eyeLidLoc_ = GetShaderLocation(eyeShader_, "lid");
-  eyeAspectLoc_ = GetShaderLocation(eyeShader_, "aspect");
+  eyeShader_ = LoadShaderFromMemory(kEyeBallVertex, kEyeFragment);
   // A blink every two to six seconds -- the same ones every time it is played.
   std::mt19937                           random(20261116u);
   std::uniform_real_distribution<double> gap(2.0, 6.0);
@@ -201,6 +292,7 @@ void Editor::NudgeLag(double by) {
   lag_ = std::clamp(lag_ + by, -1.0, 2.0);
   std::ofstream out(std::filesystem::path(folder_) / "phonelag.txt", std::ios::binary);
   out << lag_ << "\n";
+  settings::Remember("cameralag", std::to_string(lag_));
   char text[96];
   std::snprintf(text, sizeof(text), "The phone's picture: %.0f ms behind", lag_ * 1000.0);
   note_ = text;
@@ -343,20 +435,33 @@ void Editor::ComposeMixed(App& app, Target& target, bool waitForFace) {
     vw = fh * aspect;
   }
   const Rectangle video = {(fw - vw) * 0.5f, (fh - vh) * 0.5f, vw, vh};
+  // **Seen from behind the screen, the whole frame is mirrored**: the canvas
+  // then reads the right way round, and moves as the laser and the volumes
+  // do, since they are mirrored with it. (Turning only the canvas round once
+  // made it move against them.) You are mirrored too, as in a mirror.
+  bool mirrored = false;
+  if (body.head) {
+    double where[3];
+    match_.Position(where);
+    const Vector3 phone = {static_cast<float>(where[0]), static_cast<float>(where[1]),
+                           static_cast<float>(where[2])};
+    mirrored = Vector3DotProduct(Vector3Subtract(phone, At(body.screen.position)),
+                                 Turn(body.screen, {0.0f, 0.0f, 1.0f})) < 0.0f;
+  }
   FaceFrame(source + cameraOffset_ + lag_, waitForFace);
   if (faceTexture_.id != 0 && faceStream_ != nullptr && faceStream_->HaveFrame()) {
-    DrawTexturePro(faceTexture_,
-                   {0.0f, 0.0f, static_cast<float>(faceTexture_.width), static_cast<float>(faceTexture_.height)},
+    const float width = static_cast<float>(faceTexture_.width);
+    DrawTexturePro(faceTexture_, {0.0f, 0.0f, mirrored ? -width : width, static_cast<float>(faceTexture_.height)},
                    video, {0.0f, 0.0f}, 0.0f, WHITE);
   }
-  if (body.head) DrawMixed(app, body, video, target.width, target.height);
+  if (body.head) DrawMixed(app, body, video, target.width, target.height, mirrored);
   EndTextureMode();
   OuterTarget() = nullptr;
   if (target.msaa.framebuffer != 0) glext::Resolve(target.msaa, target.resolved.id);
 }
 
 void Editor::DrawMixed(App& app, const xr::Body& body, Rectangle video, int frameWidth,
-                       int frameHeight) {
+                       int frameHeight, bool mirrored) {
   // **The phone as GL wants a camera**: looking down its -z with y up. The
   // match is the other way about on both -- down +z, y down the picture -- so
   // those two rows of its turn and its place change sign.
@@ -369,6 +474,12 @@ void Editor::DrawMixed(App& app, const xr::Body& body, Rectangle video, int fram
   projection[10] = -(far + near) / (far - near);
   projection[11] = -1.0f;
   projection[14] = -2.0f * far * near / (far - near);
+  // Mirrored: x in the picture the other way, about the picture's middle,
+  // which the viewport is.
+  if (mirrored) {
+    projection[0] = -projection[0];
+    projection[8] = -projection[8];
+  }
   float        view[16] = {};
   const double sign[3] = {1.0, -1.0, -1.0};
   for (int r = 0; r < 3; ++r) {
@@ -402,9 +513,9 @@ void Editor::DrawMixed(App& app, const xr::Body& body, Rectangle video, int fram
     return Vector3Add(centre, Vector3Add(Vector3Scale(across, x * hw), Vector3Scale(up, y * hh)));
   };
   const auto drawScreen = [&] {
-    // Seen from behind, it reads the right way round rather than as a mirror.
-    const bool    behind = Vector3DotProduct(Vector3Subtract(camera, centre), normal) < 0.0f;
-    const float   left = behind ? 1.0f : 0.0f, right = behind ? 0.0f : 1.0f;
+    // As it stood: seen from behind, mirror writing -- which the frame's own
+    // mirroring turns round.
+    const float   left = 0.0f, right = 1.0f;
     const Vector3 a = corner(-1.0f, -1.0f), b = corner(1.0f, -1.0f), c = corner(1.0f, 1.0f),
                   d = corner(-1.0f, 1.0f);
     BeginShaderMode(matteShader_);
@@ -455,35 +566,49 @@ void Editor::DrawMixed(App& app, const xr::Body& body, Rectangle video, int fram
         lid = std::max(lid, static_cast<float>(std::sin(3.14159265 * into / kBlinkLength)));
       }
     }
+    // The headset's axes: x right, y up, z back.
     const Vector3 right = Turn(body.headPose, {1.0f, 0.0f, 0.0f});
     const Vector3 upward = Turn(body.headPose, {0.0f, 1.0f, 0.0f});
-    const float   aspect = kEyeWidth / kEyeHeight;
+    const Vector3 back = Turn(body.headPose, {0.0f, 0.0f, 1.0f});
+    const auto    at = [&](const char* name) { return GetShaderLocation(eyeShader_, name); };
+    const auto    three = [&](const char* name, Vector3 v) {
+      const float value[3] = {v.x, v.y, v.z};
+      SetShaderValue(eyeShader_, at(name), value, SHADER_UNIFORM_VEC3);
+    };
+    BeginShaderMode(eyeShader_);
+    three("viewer", camera);
+    three("origin", head);
+    three("axisX", right);
+    three("axisY", upward);
+    three("axisZ", back);
+    three("boxLow", {-kHeadsetHalfWide, kHeadsetUp - kHeadsetHalfTall, -kHeadsetFront});
+    three("boxHigh", {kHeadsetHalfWide, kHeadsetUp + kHeadsetHalfTall, kHeadsetBack});
     for (int i = 0; i < 2; ++i) {
-      const Vector3 c = EyeCentre(body, i);
-      const Vector3 x = Vector3Scale(right, kEyeWidth * 0.5f);
-      const Vector3 y = Vector3Scale(upward, kEyeHeight * 0.5f);
-      BeginShaderMode(eyeShader_);
-      SetShaderValue(eyeShader_, eyePupilLoc_, pupils_[i], SHADER_UNIFORM_VEC2);
-      SetShaderValue(eyeShader_, eyeLidLoc_, &lid, SHADER_UNIFORM_FLOAT);
-      SetShaderValue(eyeShader_, eyeAspectLoc_, &aspect, SHADER_UNIFORM_FLOAT);
-      const Vector3 a = Vector3Subtract(Vector3Subtract(c, x), y);
-      const Vector3 b = Vector3Subtract(Vector3Add(c, x), y);
-      const Vector3 d = Vector3Add(Vector3Add(c, x), y);
-      const Vector3 e = Vector3Add(Vector3Subtract(c, x), y);
-      rlBegin(RL_QUADS);
-      rlColor4ub(255, 255, 255, 255);
-      rlTexCoord2f(0.0f, 0.0f);
-      rlVertex3f(a.x, a.y, a.z);
-      rlTexCoord2f(1.0f, 0.0f);
-      rlVertex3f(b.x, b.y, b.z);
-      rlTexCoord2f(1.0f, 1.0f);
-      rlVertex3f(d.x, d.y, d.z);
-      rlTexCoord2f(0.0f, 1.0f);
-      rlVertex3f(e.x, e.y, e.z);
-      rlEnd();
-      rlDrawRenderBatchActive();
-      EndShaderMode();
+      three(i == 0 ? "eye0" : "eye1", {i == 0 ? -kEyeApart : kEyeApart, kEyeUp, 0.0f});
+      // Where it looks: ahead, turned towards what it looks at as far as the
+      // pupil has got (pupils_, -1 to 1 across and up).
+      three(i == 0 ? "gaze0" : "gaze1",
+            Vector3Normalize({pupils_[i][0] * 0.55f, pupils_[i][1] * 0.55f, -1.0f}));
     }
+    const float radius = kEyeRadius;
+    SetShaderValue(eyeShader_, at("radius"), &radius, SHADER_UNIFORM_FLOAT);
+    SetShaderValue(eyeShader_, at("lid"), &lid, SHADER_UNIFORM_FLOAT);
+    // Its open front, in the room.
+    const auto corner = [&](float x, float y) {
+      return Vector3Add(head, Vector3Add(Vector3Add(Vector3Scale(right, x), Vector3Scale(upward, kHeadsetUp + y)),
+                                         Vector3Scale(back, -kHeadsetFront)));
+    };
+    const Vector3 a = corner(-kHeadsetHalfWide, -kHeadsetHalfTall), b = corner(kHeadsetHalfWide, -kHeadsetHalfTall),
+                  d = corner(kHeadsetHalfWide, kHeadsetHalfTall), e = corner(-kHeadsetHalfWide, kHeadsetHalfTall);
+    rlBegin(RL_QUADS);
+    rlColor4ub(255, 255, 255, 255);
+    rlVertex3f(a.x, a.y, a.z);
+    rlVertex3f(b.x, b.y, b.z);
+    rlVertex3f(d.x, d.y, d.z);
+    rlVertex3f(e.x, e.y, e.z);
+    rlEnd();
+    rlDrawRenderBatchActive();
+    EndShaderMode();
   };
 
   // **The volumes, standing in front of their windows** (solid.h), seen from
@@ -523,17 +648,21 @@ void Editor::DrawMixed(App& app, const xr::Body& body, Rectangle video, int fram
     u1 = std::clamp(u1, 0.0, 1.0);
     v0 = std::clamp(v0, 0.0, 1.0);
     v1 = std::clamp(v1, 0.0, 1.0);
-    // In the frame's pixels, and back, so the film lands on whole pixels.
-    const double x0 = std::floor(video.x + u0 * video.width), x1 = std::ceil(video.x + u1 * video.width);
+    // In the frame's pixels, and back, so the film lands on whole pixels --
+    // mirrored, the picture's u is one less the frame's.
+    const auto across = [&](double u) { return mirrored ? 1.0 - u : u; };
+    const double x0 = std::floor(video.x + std::min(across(u0), across(u1)) * video.width);
+    const double x1 = std::ceil(video.x + std::max(across(u0), across(u1)) * video.width);
     const double y0 = std::floor(video.y + v0 * video.height), y1 = std::ceil(video.y + v1 * video.height);
     if (x1 <= x0 || y1 <= y0) return;
-    u0 = (x0 - video.x) / video.width;
-    u1 = (x1 - video.x) / video.width;
+    u0 = mirrored ? 1.0 - (x1 - video.x) / video.width : (x0 - video.x) / video.width;
+    u1 = mirrored ? 1.0 - (x0 - video.x) / video.width : (x1 - video.x) / video.width;
     v0 = (y0 - video.y) / video.height;
     v1 = (y1 - video.y) / video.height;
     // The phone's rays through the rectangle's right edge, top edge and
     // middle, in its own axes (down +z, y down the picture), then the room's.
-    const double right[3] = {(u1 - u0) * 0.5 / match_.fx, 0.0, 0.0};
+    // Mirrored, the frame's right edge is the picture's left.
+    const double right[3] = {(mirrored ? -1.0 : 1.0) * (u1 - u0) * 0.5 / match_.fx, 0.0, 0.0};
     const double up[3] = {0.0, -(v1 - v0) * 0.5 / match_.fy, 0.0};
     const double ahead[3] = {((u0 + u1) * 0.5 - match_.cx) / match_.fx,
                              ((v0 + v1) * 0.5 - match_.cy) / match_.fy, 1.0};

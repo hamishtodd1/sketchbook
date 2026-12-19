@@ -134,7 +134,11 @@ bool Capture::Start(const std::string& folder, std::string* error) {
     std::string spec;
     if (!devices.camera.empty()) spec += "video=" + devices.camera;
     if (!devices.microphone.empty()) spec += (spec.empty() ? "" : ":") + std::string("audio=") + devices.microphone;
-    input = " -f dshow -use_wallclock_as_timestamps 1 -rtbufsize 512M -i " + proc::Quote(spec);
+    // The sound comes in 50 ms pieces: by default a microphone hands DirectShow
+    // half a second at a time, and each piece is stamped as it arrives, so the
+    // sound was stamped up to half a second after it was heard.
+    input = " -f dshow -use_wallclock_as_timestamps 1 -rtbufsize 512M -audio_buffer_size 50 -i " +
+            proc::Quote(spec);
   }
   // Cheap to encode while the app is busy, at a quality a corner of the picture
   // can afford.

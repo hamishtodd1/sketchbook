@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "boxhelp.h"
 #include "capture.h"
 #include "recent.h"
 #include "text.h"
@@ -206,12 +207,18 @@ MenuLayout Compute(bool aspectOpen, bool loopOpen, int recentCount, bool vr) {
 
 void DrawButton(FontStore& fonts, Rectangle rect, const char* label, bool hovered) {
   DrawRectangleRounded(rect, 0.22f, 10, hovered ? kAccentHover : kAccent);
-  const float width = text::Measure(fonts, Face::MainRegular, label, kLabelEm);
-  const float baseline =
-      rect.y + rect.height * 0.5f + text::Ascent(fonts, Face::MainRegular, kLabelEm) * 0.5f -
-      text::Descent(fonts, Face::MainRegular, kLabelEm) * 0.25f;
-  text::Draw(fonts, Face::MainRegular, label, {rect.x + (rect.width - width) * 0.5f, baseline},
-             kLabelEm, RAYWHITE);
+  // A label too long for its button is set smaller, to fit.
+  float       em = kLabelEm;
+  float       width = text::Measure(fonts, Face::MainRegular, label, em);
+  const float room = rect.width - 16.0f;
+  if (width > room && width > 0.0f) {
+    em *= room / width;
+    width = text::Measure(fonts, Face::MainRegular, label, em);
+  }
+  const float baseline = rect.y + rect.height * 0.5f + text::Ascent(fonts, Face::MainRegular, em) * 0.5f -
+                         text::Descent(fonts, Face::MainRegular, em) * 0.25f;
+  text::Draw(fonts, Face::MainRegular, label, {rect.x + (rect.width - width) * 0.5f, baseline}, em,
+             RAYWHITE);
 }
 
 // A chevron, drawn rather than set in a font so it needs no glyph coverage --
@@ -357,6 +364,8 @@ void OptionsMenu::Draw(FontStore& fonts, const Options& options) const {
 
   const MenuLayout m = Compute(aspectOpen_, loopOpen_, static_cast<int>(recent_.size()), options.vr);
   DrawRectangle(0, 0, ScreenWidth(), ScreenHeight(), kScrim);
+  // The menu covers the canvas: no box under it says what it can define.
+  boxhelp::Withdraw();
 
   DrawRectangleRounded(m.panel, 0.06f, 12, kPanelBg);
   DrawRectangleRoundedLines(m.panel, 0.06f, 12, kPanelBorder);
@@ -435,7 +444,8 @@ void OptionsMenu::Draw(FontStore& fonts, const Options& options) const {
              CheckCollisionPointRec(mouse, m.insert));
   DrawButton(fonts, m.slide, "New slide", CheckCollisionPointRec(mouse, m.slide));
   DrawButton(fonts, m.ask, "Ask Claude", CheckCollisionPointRec(mouse, m.ask));
-  DrawButton(fonts, m.record, options.recording ? "Stop recording" : "Record",
+  DrawButton(fonts, m.record,
+             options.recording ? "Stop recording" : options.uncalibrated ? "Record (no calibration!)" : "Record",
              CheckCollisionPointRec(mouse, m.record));
   // --- what recording records with -------------------------------------------
   std::vector<std::string> cameras, microphones;
@@ -459,6 +469,19 @@ void OptionsMenu::Draw(FontStore& fonts, const Options& options) const {
   };
   device(m.camera, "Camera", "camera", cameras);
   device(m.microphone, "Microphone", "microphone", microphones);
+  // Held still on one, it says what a click does: nothing on the row does.
+  if (CheckCollisionPointRec(mouse, m.camera)) {
+    static const char kCameraTip = 0;
+    boxhelp::Offer(&kCameraTip, {{"Camera",
+                                "Click to go on to the next camera, and round through `none`. "
+                                "A recording films you with it, and matching the camera to the "
+                                "room watches it."}});
+  } else if (CheckCollisionPointRec(mouse, m.microphone)) {
+    static const char kMicrophoneTip = 0;
+    boxhelp::Offer(&kMicrophoneTip, {{"Microphone",
+                                    "Click to go on to the next microphone, and round through "
+                                    "`none`. A recording keeps what you say with it."}});
+  }
 
   DrawTickbox(fonts, m.alwaysCode, "Always show code", options.alwaysCode,
               CheckCollisionPointRec(mouse, m.alwaysCode));

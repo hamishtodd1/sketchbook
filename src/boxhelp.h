@@ -4,8 +4,9 @@
 // pointer -- each its head, in code, and two sentences.
 //
 // Drawn the way a window's name is: the box offers it as it draws, and the app
-// draws it after every window, so nothing drawn later covers it. A fixed size
-// on screen, like all chrome; kept on screen.
+// draws it after every window and the menu, so nothing drawn later covers it. A
+// fixed size on screen, like all chrome; kept on screen. The menu's Camera and
+// Microphone rows offer one too, saying what a click on them does.
 #pragma once
 
 #include <algorithm>
@@ -45,6 +46,8 @@ inline State& Slot() {
 inline void Offer(const void* who, std::vector<vizglsl::Help> help) {
   Slot().offered = {who, std::move(help)};
 }
+// Something drawn over the canvas takes back what the boxes under it offered.
+inline void Withdraw() { Slot().offered = {}; }
 
 // A sentence's words, each knowing whether it is code (between backticks),
 // laid out greedily to `width`: code in the code face and colour, the rest in

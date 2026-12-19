@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -23,6 +24,24 @@ void WriteLines(std::FILE* file, const std::vector<std::string>& lines) {
 }
 
 }  // namespace
+
+std::string Folder() {
+#ifdef _WIN32
+  const char* home = std::getenv("USERPROFILE");
+#else
+  const char* home = std::getenv("HOME");
+#endif
+  return ((home != nullptr && *home != '\0') ? std::filesystem::path(home) / "Videos" / "sketchbook"
+                                             : std::filesystem::path("recordings"))
+      .string();
+}
+
+std::string Find(const std::string& given) {
+  std::error_code error;
+  if (std::filesystem::exists(given, error)) return given;
+  const std::filesystem::path there = std::filesystem::path(Folder()) / given;
+  return std::filesystem::exists(there, error) ? there.string() : given;
+}
 
 namespace {
 bool Same(const xr::Pose& a, const xr::Pose& b) {

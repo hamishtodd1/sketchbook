@@ -540,8 +540,18 @@ void VolumePanel::Solids(const Viewport& viewport, FontStore& fonts,
   }
 }
 
-void VolumePanel::SetTurn(std::size_t index, turn::Q turn) {
-  if (index < views_.size()) views_[index].turn = turn::Normalised(turn);
+void VolumePanel::Hold(std::size_t index, turn::Q turn, const float moved[3], bool taking) {
+  if (index >= views_.size()) return;
+  VolumeView& view = views_[index];
+  if (taking) holdFrom_ = CentreOf(view);
+  view.turn = turn::Normalised(turn);
+  // The argument is a value, so the cloud following the hand compiles nothing.
+  const mathprogram::Variable* point = PointOf(view);
+  if (point == nullptr) return;
+  const float half = std::max(view.span, 1e-4f) * 0.5f;
+  view.block->SetComponentValues(point->name, {holdFrom_.x + moved[0] * half,
+                                               holdFrom_.y + moved[1] * half,
+                                               holdFrom_.z + moved[2] * half});
 }
 
 void VolumePanel::DrawSolid(std::size_t index, Rectangle rect, const float origin[3],

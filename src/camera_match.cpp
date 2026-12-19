@@ -128,13 +128,13 @@ CameraMatch::Outcome CameraMatch::Update(const xr::Session& session, bool pinche
     case Phase::Settling: {
       if (!seen) {
         phase_ = Phase::Watching;
-        Say("Lost sight of your hand");
+        Say("Lost sight of your hand or controller");
         break;
       }
       const float dx = tip[0] - pending_[0], dy = tip[1] - pending_[1], dz = tip[2] - pending_[2];
       if (std::sqrt(dx * dx + dy * dy + dz * dz) > kStill) {
         phase_ = Phase::Watching;
-        Say("You moved -- keep your hand still for a moment after pinching");
+        Say("You moved -- keep still for a moment after pressing");
         break;
       }
       if (GetTime() - settleFrom_ >= kSettle && !pixels_.empty()) {
@@ -151,7 +151,9 @@ CameraMatch::Outcome CameraMatch::Update(const xr::Session& session, bool pinche
       if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && CheckCollisionPointRec(at, picture)) {
         calibrate::Pair pair;
         for (int k = 0; k < 3; ++k) pair.room[k] = pending_[k];
-        pair.u = (at.x - picture.x) / picture.width;
+        // The picture is shown mirrored, as a mirror is: the camera's own u
+        // is from its other side.
+        pair.u = 1.0 - (at.x - picture.x) / picture.width;
         pair.v = (at.y - picture.y) / picture.height;
         pairs_.push_back(pair);
         Solve();
@@ -170,12 +172,14 @@ void CameraMatch::Draw(FontStore& fonts, const xr::Session& session) const {
   DrawRectangle(0, 0, static_cast<int>(w), static_cast<int>(h), kCodeBg);
   const Rectangle picture = Picture();
   const Texture2D& shown = phase_ == Phase::Marking ? frozenTexture_ : liveTexture_;
+  // Mirrored, so that moving a hand right moves it right in the picture -- as
+  // it does in a mirror, which is what a camera facing you is taken for.
   if (shown.id != 0) {
-    DrawTexturePro(shown, {0.0f, 0.0f, static_cast<float>(shown.width), static_cast<float>(shown.height)},
+    DrawTexturePro(shown, {0.0f, 0.0f, -static_cast<float>(shown.width), static_cast<float>(shown.height)},
                    picture, {0.0f, 0.0f}, 0.0f, WHITE);
   }
   const auto place = [&](double u, double v) {
-    return Vector2{picture.x + static_cast<float>(u) * picture.width,
+    return Vector2{picture.x + static_cast<float>(1.0 - u) * picture.width,
                    picture.y + static_cast<float>(v) * picture.height};
   };
 
@@ -206,24 +210,35 @@ void CameraMatch::Draw(FontStore& fonts, const xr::Session& session) const {
     }
   }
 
-  // What to do now.
+  // What to do now, said for what the right hand is: a hand pinches and
+  // marks its index fingertip, a controller pulls its trigger and marks its
+  // tip, where its laser starts.
+  const bool  controller = body.hands[1].kind == 2;
+  const char* press = controller ? "pull the trigger" : "pinch";
   std::string say;
-  char        buffer[200];
+  char        buffer[240];
   if (phase_ == Phase::Settling) {
     say = "Hold still...";
   } else if (phase_ == Phase::Marking) {
-    say = "Point at the tip of your index finger in the picture and pinch on it. Backspace: not this one.";
+    std::snprintf(buffer, sizeof(buffer),
+                  "Point at %s in the picture and %s on it. Backspace: not this one.",
+                  controller ? "the right controller's tip, where its laser starts,"
+                             : "the tip of your index finger",
+                  press);
+    say = buffer;
   } else if (!solved_) {
     std::snprintf(buffer, sizeof(buffer),
-                  "Hold your right hand where the phone can see it, keep it still, and pinch. "
-                  "%zu marked: 10 or more, near the phone and far from it, high and low.",
-                  pairs_.size());
+                  "Hold %s where the camera can see it, keep it still, and %s. "
+                  "%zu marked: 10 or more, near the camera and far from it, high and low.",
+                  controller ? "the right controller" : "your right hand", press, pairs_.size());
     say = buffer;
   } else {
     std::snprintf(buffer, sizeof(buffer),
-                  "%zu marked, off by %.1f pixels on average. The yellow dots should sit on your "
-                  "hand. Pinch for another; Backspace takes the last back; Enter keeps it.",
-                  pairs_.size(), miss_ * static_cast<double>(live_ ? live_->Width() : 0));
+                  "%zu marked, off by %.1f pixels on average. The yellow dots should sit on %s. "
+                  "%s for another; Backspace takes the last back; Enter keeps it.",
+                  pairs_.size(), miss_ * static_cast<double>(live_ ? live_->Width() : 0),
+                  controller ? "the controllers' tips" : "your fingertips",
+                  controller ? "Pull the trigger" : "Pinch");
     say = buffer;
   }
   const float em = 17.0f;

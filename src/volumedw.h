@@ -82,14 +82,16 @@ class VolumePanel : public Flanking, public Resizable {
 
   // **In VR each volume is also a solid**, standing in front of its window.
   // Where they are on screen and which way they face, for the headset; the
-  // turn a hand has given one; and one drawn by an eye, its rays already in the
-  // function's axes (`DrawRays`).
+  // turn a hand holding one has given it and how far it has moved its cloud
+  // (half-edges, in the cube's axes, since it took hold: `taking` on the frame
+  // it did); and one drawn by an eye, its rays already in the function's axes
+  // (`DrawRays`).
   struct Solid {
     Rectangle window;
     turn::Q   turn;
   };
   void Solids(const Viewport& viewport, FontStore& fonts, std::vector<Solid>* out) const;
-  void SetTurn(std::size_t index, turn::Q turn);
+  void Hold(std::size_t index, turn::Q turn, const float moved[3], bool taking);
   // While they stand somewhere else -- in a video of the room -- the windows
   // are drawn empty.
   void SetStanding(bool standing) { standing_ = standing; }
@@ -203,6 +205,7 @@ class VolumePanel : public Flanking, public Resizable {
   std::size_t panView_ = 0;
   Vector3     panFrom_{};    // the cube's middle when the pan began
   Vector2     panMoved_{};   // and how far the pointer has gone since
+  Vector3     holdFrom_{};   // the cloud's middle when a hand took hold of it
   bool        standing_ = false;
   Viewer      viewer_;
   std::vector<ActiveValue> lit_;

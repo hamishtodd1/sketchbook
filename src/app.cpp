@@ -43,6 +43,9 @@ std::string KeyTail(const std::string& key) {
 constexpr float kClickSlop = 6.0f;
 // How soon a second press is the same click again. Windows' own default.
 constexpr double kDoubleClickSeconds = 0.5;
+// After the camera is put, how long to get your head where it will be before
+// the screen comes to it.
+constexpr double kVrPlaceWait = 4.0;
 
 
 // Bumped whenever the on-disk shape changes.
@@ -132,6 +135,12 @@ void App::StartVr() {
   // put there again this session: bringing it in is part of setting up.
   // (`vrcamera` is still written, for when that setting up is made.)
   if (session->RoomLasts()) cameraMatch_ = settings::Value("vrcameramatch");
+  // Its turn is kept, though: a screen put facing the camera is put parallel
+  // to its picture.
+  if (const std::size_t space = cameraMatch_.find(' '); space != std::string::npos) {
+    calibrate::Camera matched;
+    if (calibrate::Read(cameraMatch_.substr(space + 1), &matched)) session->SetCameraTurn(matched.rotation);
+  }
   vr_ = std::move(session);
   options_.vr = true;
 }
@@ -143,6 +152,8 @@ void App::StopVr() {
   if (inject::Held(inject::Which::Right)) inject::Button(false, inject::Which::Right);
   vrSideWasted_ = false;
   vrZooming_ = false;
+  vrPlaceAt_ = 0.0;
+  vrPlacing_ = false;
   volumes_.SetViewer({});
   vr_->Stop();
   vr_.reset();
@@ -191,8 +202,9 @@ void App::VrBeginFrame() {
     if (vrPacing_) ClearWindowState(FLAG_VSYNC_HINT); else SetWindowState(FLAG_VSYNC_HINT);
   }
   // The volumes, standing in front of their windows: where, and which way.
+  // None while matching the camera: its picture covers the canvas.
   std::vector<xr::Solid> solids;
-  Solids(&solids);
+  if (!match_) Solids(&solids);
   const float behind[3] = {backdrop_.r / 255.0f, backdrop_.g / 255.0f, backdrop_.b / 255.0f};
   vr_->SetSolids(solids, behind);
 
@@ -207,11 +219,13 @@ void App::VrBeginFrame() {
   volumes_.SetViewer(viewer);
   vrPinched_ = pointer.pinched;
   vrPointer_ = pointer;
-  // A hand holding one turns it.
+  // A hand holding one turns it, and carries its cloud.
   if (pointer.grabbed >= 0) {
-    volumes_.SetTurn(static_cast<std::size_t>(pointer.grabbed),
-                     {pointer.turn[0], pointer.turn[1], pointer.turn[2], pointer.turn[3]});
+    volumes_.Hold(static_cast<std::size_t>(pointer.grabbed),
+                  {pointer.turn[0], pointer.turn[1], pointer.turn[2], pointer.turn[3]},
+                  pointer.moved, pointer.grabbed != vrHeld_);
   }
+  vrHeld_ = pointer.grabbed;
   const auto letGo = [] {
     if (inject::Held(inject::Which::Left)) inject::Button(false, inject::Which::Left);
     if (inject::Held(inject::Which::Right)) inject::Button(false, inject::Which::Right);
@@ -312,7 +326,10 @@ void App::KeepCameraMatch() {
   match_->Match().Position(at);
   const float where[3] = {static_cast<float>(at[0]), static_cast<float>(at[1]),
                           static_cast<float>(at[2])};
-  if (vr_) vr_->SetCamera(where);
+  if (vr_) {
+    vr_->SetCamera(where);
+    vr_->SetCameraTurn(match_->Match().rotation);
+  }
   if (vr_ && vr_->RoomLasts()) {
     settings::Remember("vrcameramatch", cameraMatch_);
     char text[96];
@@ -2555,12 +2572,37 @@ void App::Update() {
   // AltGr, which types.
   const bool vrChord = vr_ && (IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL)) &&
                        (IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT));
-  // 2: the screen back in front of wherever you are facing.
-  if (vrChord && IsKeyPressed(KEY_TWO)) vr_->Recentre();
-  // 3: the camera filming you is where your right index fingertip (or the right
-  // controller's tip) is: touch the phone with it and press. Kept, where the
-  // room is the same from one session to the next.
-  if (vrChord && IsKeyPressed(KEY_THREE) && vr_->PlaceCamera()) RememberVrCamera();
+  // 2: the screen back in front of wherever you are facing -- square on to the
+  // camera, once it is known.
+  if (vrChord && IsKeyPressed(KEY_TWO)) {
+    vr_->Recentre();
+    vrPlaceAt_ = 0.0;
+  }
+  // 3, held: the camera filming you is where your right index fingertip (or
+  // the right controller's tip) is. While the keys are down the screen is gone
+  // and a small ball follows the tip; touch the phone with it and let go. Kept,
+  // where the room is the same from one session to the next. Then four
+  // seconds, counted down on the screen, to put your head where you will be,
+  // and the screen comes to it, square on to the camera.
+  if (vrChord && IsKeyPressed(KEY_THREE)) {
+    vr_->PlacingCamera(true);
+    vrPlacing_ = true;
+    vrPlaceAt_ = 0.0;
+  }
+  if (vrPlacing_ && !(vrChord && IsKeyDown(KEY_THREE))) {
+    vrPlacing_ = false;
+    if (vr_) {
+      vr_->PlacingCamera(false);
+      if (vr_->PlaceCamera()) {
+        RememberVrCamera();
+        vrPlaceAt_ = GetTime() + kVrPlaceWait;
+      }
+    }
+  }
+  if (vrPlaceAt_ > 0.0 && GetTime() >= vrPlaceAt_) {
+    if (vr_) vr_->Recentre();
+    vrPlaceAt_ = 0.0;
+  }
 
   // A press that the menu acted on belongs to the menu, even when acting on it
   // was what closed the menu. Otherwise choosing a recent canvas would put the
@@ -2568,6 +2610,10 @@ void App::Update() {
   // pointer -- the click would be spent twice, on two different canvases.
   const bool menuOwnsPress = menu_.Visible();
 
+  {
+    float camera[3];
+    options_.uncalibrated = vr_ && (!vr_->Camera(camera) || cameraMatch_.empty());
+  }
   const MenuAction action = passive_ ? MenuAction::None : menu_.Update(&options_);
   switch (action) {
     case MenuAction::NewCanvas:
@@ -3189,7 +3235,6 @@ void App::Draw() {
   // The name of the window being pointed at, over every window so none covers it.
   windowname::Draw(fonts_);
   resetview::Draw(fonts_, hover::Pointer());
-  boxhelp::Draw(fonts_, hover::Pointer());
 
   if (lassoActive_) DrawLasso(lasso_);
   DrawWayBack();
@@ -3203,6 +3248,9 @@ void App::Draw() {
   }
 
   menu_.Draw(fonts_, options_);
+  // What a box can define, or what a menu row does: over everything.
+  // (The canvas's pointer is nowhere while the menu is open.)
+  boxhelp::Draw(fonts_, menu_.Visible() ? GetMousePosition() : hover::Pointer());
 
   // A small red light while recording, as on a camera -- and a word beside it
   // when the camera and microphone are not being recorded with it, since a
@@ -3223,6 +3271,20 @@ void App::Draw() {
       text::Draw(fonts_, Face::Mono, note, {static_cast<float>(ScreenWidth()) - 26.0f - width, 18.0f},
                  12.0f, {226, 60, 52, 220});
     }
+  }
+
+  // The camera just put: the seconds left to get your head where it will be.
+  if (vrPlaceAt_ > 0.0) {
+    const int  left = static_cast<int>(std::ceil(vrPlaceAt_ - GetTime()));
+    const std::string say =
+        "Put your head where you will be: the screen comes to it in " + std::to_string(std::max(left, 1));
+    const float em = 22.0f;
+    const float width = text::Measure(fonts_, Face::MainRegular, say, em);
+    const Rectangle card = {(static_cast<float>(ScreenWidth()) - width) * 0.5f - 18.0f, 18.0f,
+                            width + 36.0f, em * 2.0f};
+    DrawRectangleRounded(card, 0.3f, 8, Fade(kChromeBg, 0.92f));
+    text::Draw(fonts_, Face::MainRegular, say,
+               {card.x + 18.0f, card.y + card.height * 0.5f + em * 0.35f}, em, kCodeFg);
   }
 
   // Matching the camera covers the lot while it is up.
@@ -4263,14 +4325,7 @@ void App::NewCanvas() {
 
 void App::StartRecording() {
   if (recorder_.Recording()) return;
-#ifdef _WIN32
-  const char* home = std::getenv("USERPROFILE");
-#else
-  const char* home = std::getenv("HOME");
-#endif
-  const std::filesystem::path videos =
-      (home != nullptr && *home != '\0') ? std::filesystem::path(home) / "Videos" / "sketchbook"
-                                          : std::filesystem::path("recordings");
+  const std::filesystem::path videos = recording::Folder();
   const std::string canvas =
       currentPath_.empty() ? std::string("untitled")
                            : std::filesystem::path(currentPath_).stem().string();

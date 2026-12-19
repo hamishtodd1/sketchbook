@@ -122,7 +122,7 @@ Args ParseArgs(int argc, char** argv) {
     else if (flag == "--vizes" && hasValue) args.vizes = argv[++i];
     else if (flag == "--describe") args.describe = true;
     else if (flag == "--vr") args.vr = true;
-    else if (flag == "--edit" && hasValue) args.edit = argv[++i];
+    else if (flag == "--edit" && hasValue) args.edit = sb::recording::Find(argv[++i]);
     else if (flag == "--playhead" && hasValue) args.playhead = std::atof(argv[++i]);
     else if (flag == "--play") args.play = true;
     else if (flag == "--list-devices") args.listDevices = true;

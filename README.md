@@ -105,11 +105,11 @@ code turning into its LaTeX and back, three times, then closes. Given two lines,
 turning into the other; a side in `$...$` is LaTeX as it stands, and anything
 else is code, read.
 
-**Record**, in the Escape menu, records the session into a new folder under
+**Record**, in the Escape menu (in VR, "Record (no calibration!)" until the camera has been put with `Ctrl+Shift+3` and matched to the room), records the session into a new folder under
 `Videos\sketchbook` (a red light top right says so, once the camera has started;
 the same button stops it),
 with your camera and microphone beside it. The menu's **Camera** and
-**Microphone** rows say which; pressing one goes on to the next there is, and
+**Microphone** rows say which (held still on, a tip says so); pressing one goes on to the next there is, and
 round through none. Unchosen, they are the first ffmpeg finds (a laptop's own
 webcam, often). The choice is the line `camera <name>` or `microphone <name>`
 in `%APPDATA%\sketchbook\settings.txt`.
@@ -132,20 +132,21 @@ controllers are drawn as grey stand-ins, since the board hides the real ones.
 | Point the right controller; its trigger / its side button | The laser, its arrow on the board; left click / right click |
 | The left controller's tip on the board; its trigger / side button | Points there; left click / right click. Either tip within a few cm of the board points straight in; touching it makes a ripple, not a click |
 | Both side buttons (or both middle fingers to thumbs), then move the hands apart or together | Zoom in or out about where the right points: what the wheel does there, so over a number line, plot or volume, that window's own zoom. Let one go and the other moves the canvas again |
-| Hand or controller tip inside a volume's cube, then pinch / trigger and turn | Turn the volume (`sketches/volume.sketch`) |
-| `Ctrl+Shift+2`, or the headset's own recentring | Put the screen in front of you again |
-| `Ctrl+Shift+3`, with your right index fingertip (or controller tip) on the phone filming you | That is where the camera is: a smiley stands there, and the screen has a hole where it is behind it |
-| **Escape menu** > Match the camera to the room | The phone's picture, live: pinch where it can see your hand, hold still, then point at your fingertip in the frozen picture and pinch on it. Ten or more, near the phone and far from it; the yellow dots should then sit on your fingertips. `Enter` keeps it, `Backspace` takes the last back, `Escape` leaves |
+| Hand or controller tip inside a volume's cube, then pinch / trigger and turn or move | Turn the volume, and move its cloud in the cube: the point you took hold of stays at your hand (`sketches/volume.sketch`) |
+| `Ctrl+Shift+2`, or the headset's own recentring | Put the screen in front of you again: upright, or, once the camera is known, with the camera behind its middle: square on to the line from it to your head, or, once matched, parallel to the camera's picture |
+| Hold `Ctrl+Shift+3`, put your right index fingertip (or controller tip) on the phone filming you, let go | While held, the screen is gone and a small ball follows the tip. Let go: that is where the camera is: a smiley stands there, and the screen has a hole where it is behind it: one rectangle, the same for both eyes, with the face floating in it and a small ball at the camera. Then four seconds, counted down on the screen, to put your head where you will be, and the screen comes to it |
+| **Escape menu** > Match the camera to the room | The camera's picture, live: pinch (or pull the trigger) where it can see your hand (or the right controller), hold still, then point at your fingertip (or the controller's tip) in the frozen picture and pinch on it; the words on the screen say which, for what your right hand is. Ten or more, near the phone and far from it; the yellow dots should then sit on your fingertips. `Enter` keeps it, `Backspace` takes the last back, `Escape` leaves |
 | The keyboard and the mouse | As always; with no hand at the board, the mouse's arrow is drawn on it |
 
 A recording made in VR with the camera matched is edited as mixed reality: the
 phone's picture, with the screen, the right controller's laser and eyes on the
-headset drawn over it from where the phone was. Your hands are never shown: a
+headset drawn over it from where the phone was -- all mirrored when the phone
+was behind the screen, so the writing reads the right way round. Your hands are never shown: a
 recording keeps only each fingertip's place and whether it was pinching. In the
 editor, `[` and `]` move the phone's picture a frame later or earlier (`Shift`:
-a tenth of a second).
+a tenth of a second); the last you set is where the next recording starts.
 
-`sketchbook.exe --edit <folder>` opens one in the editor:
+`sketchbook.exe --edit <folder>` opens one in the editor (the folder's name alone will do, for one in `Videos\sketchbook`):
 
 | Input | Action |
 | --- | --- |

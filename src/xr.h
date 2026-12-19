@@ -65,9 +65,12 @@ struct Pointer {
   float zoomX = 0.0f, zoomY = 0.0f;
   float spread = 0.0f;
   // A solid a hand has hold of -- its index in what `SetSolids` was given, or
-  // -1 -- and the turn the hand has given it. Holding one is not a click.
+  // -1 -- the turn the hand has given it, and how far the hand has moved its
+  // cloud since taking hold, in the cube's coordinates (half-edges): the
+  // cloud's middle goes there from where it was. Holding one is not a click.
   int   grabbed = -1;
   float turn[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+  float moved[3] = {0.0f, 0.0f, 0.0f};
 };
 
 // **A volume standing in the room**: a cube in front of its window on the
@@ -133,17 +136,28 @@ class Session {
   // framebuffer's.
   void EndFrame(int width, int height, const DrawSolids& draw);
 
-  // Puts the screen in front of wherever the head is facing, upright.
+  // Puts the screen in front of wherever the head is facing, upright -- or,
+  // with the camera known, its middle on the line from the head to it, facing
+  // the camera: square on to that line, or, matched, parallel to its picture.
   void Recentre();
 
   // **Where the camera filming you is** -- for now, where the right index
-  // fingertip is when you touch the phone with it. A smiley stands there, and
-  // the screen has a hole wherever it is behind it. False if the hand is not
-  // seen.
+  // fingertip (or the right controller's tip) is when you touch the phone with
+  // it. While placing, the screen, the lasers and what stands in front of the
+  // screen are gone, and a small ball is at the tip, following it. Then
+  // PlaceCamera puts the camera where the tip was last seen: a smiley stands
+  // there, and the screen has a hole wherever it is behind it. False if the
+  // tip was not seen.
+  void PlacingCamera(bool on);
   bool PlaceCamera();
   // In the room's metres. False until it is known.
   bool Camera(float position[3]) const;
   void SetCamera(const float position[3]);
+  // Which way the matched camera faces: room to camera, row-major, looking
+  // down its +z with y down its picture (calibrate.h). A screen put facing it
+  // is then parallel to its picture, so the picture's edges and the screen's
+  // agree.
+  void SetCameraTurn(const double rotation[9]);
   // Whether the room is the same from one session to the next (the headset's
   // stage), so a place in it is worth keeping.
   bool RoomLasts() const;

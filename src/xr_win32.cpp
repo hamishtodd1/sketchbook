@@ -89,6 +89,26 @@ XrQuaternionf Unit(const XrQuaternionf& q) {
   if (n < 1e-6f) return {0.0f, 0.0f, 0.0f, 1.0f};
   return {q.x / n, q.y / n, q.z / n, q.w / n};
 }
+// The turn whose x, y and z axes are these (a right-handed, unit, square-on
+// three): the matrix with them as columns, as a quaternion.
+XrQuaternionf FromAxes(V3 x, V3 y, V3 z) {
+  const float trace = x.x + y.y + z.z;
+  XrQuaternionf q;
+  if (trace > 0.0f) {
+    const float s = std::sqrt(trace + 1.0f) * 2.0f;
+    q = {(y.z - z.y) / s, (z.x - x.z) / s, (x.y - y.x) / s, 0.25f * s};
+  } else if (x.x > y.y && x.x > z.z) {
+    const float s = std::sqrt(1.0f + x.x - y.y - z.z) * 2.0f;
+    q = {0.25f * s, (y.x + x.y) / s, (z.x + x.z) / s, (y.z - z.y) / s};
+  } else if (y.y > z.z) {
+    const float s = std::sqrt(1.0f + y.y - x.x - z.z) * 2.0f;
+    q = {(y.x + x.y) / s, 0.25f * s, (z.y + y.z) / s, (z.x - x.z) / s};
+  } else {
+    const float s = std::sqrt(1.0f + z.z - x.x - y.y) * 2.0f;
+    q = {(z.x + x.z) / s, (z.y + y.z) / s, 0.25f * s, (x.y - y.x) / s};
+  }
+  return Unit(q);
+}
 // Part of the way from `a` to `b`, the short way round.
 XrQuaternionf Toward(const XrQuaternionf& a, XrQuaternionf b, float t) {
   if (a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w < 0.0f) b = {-b.x, -b.y, -b.z, -b.w};
@@ -228,7 +248,8 @@ const char* kLaserFragment = R"(#version 330
 in vec2 across;
 in vec3 world;
 uniform vec4 colour;
-uniform float disk;   // 0 for the beam, 1 for the dot, 2 for a ripple's ring, 3 for a shadow
+uniform float disk;   // 0 for the beam, 1 for the dot, 2 for a ripple's ring, 3 for a shadow,
+                      // 4 for a rectangle (the screen's hole)
 // A shadow: `across` is the board's own metres from its middle; a finger's
 // segment from segment.xy to segment.zw, its radius and its blur; the board's
 // half width and height, beyond which there is nothing to fall on.
@@ -251,7 +272,7 @@ float Sunk() {
   return inside * behind;
 }
 void main() {
-  if (disk > 2.5) {
+  if (disk > 2.5 && disk < 3.5) {
     vec2 ab = segment.zw - segment.xy;
     float h = clamp(dot(across - segment.xy, ab) / max(dot(ab, ab), 1e-10), 0.0, 1.0);
     float d = length(across - segment.xy - ab * h);
@@ -266,7 +287,10 @@ void main() {
   // The beam's edge is across it; the dot's is round. `across.y` runs along
   // the beam, which fades towards its far end.
   float r = length(across);
-  float d = disk > 1.5 ? abs(r - 0.85) / 0.15 : disk > 0.5 ? r : abs(across.x);
+  float d = disk > 3.5   ? max(abs(across.x), abs(across.y))
+            : disk > 1.5 ? abs(r - 0.85) / 0.15
+            : disk > 0.5 ? r
+                         : abs(across.x);
   float coverage = clamp((1.0 - d) / max(fwidth(d), 1e-4), 0.0, 1.0);
   float fade = disk > 0.5 ? 1.0 : mix(1.0, 0.35, across.y);
   float a = colour.a * coverage * fade;
@@ -294,9 +318,10 @@ const char* kSmileyFragment = R"(#version 330
 in vec3 world;
 uniform vec3 eye, centre, faceRight, faceUp, faceForward;
 uniform float radius, mouthO, browRaise;
+uniform float blank;             // 1: no face, a plain ball (where the camera is)
 uniform vec3 screenCentre, screenRight, screenUp, screenNormal;
 uniform vec2 screenHalf, hole;   // the hole's centre on the screen, in metres
-uniform float holeRadius;        // 0 for none
+uniform vec2 holeHalf;           // its half width and height; 0 for none
 out vec4 fragColor;
 
 // How much of a pixel is inside, from a distance that is negative inside.
@@ -334,9 +359,9 @@ void main() {
   float smile = length(arc - 0.46 * vec2(cos(angle), sin(angle))) - 0.04;
   float oh = ellipse(f, vec2(0.0, -0.32), vec2(0.10, 0.13));
   float ink = max(cover(eyes), max(cover(brows),
-                  mix(cover(smile), cover(oh), mouthO))) * front;
+                  mix(cover(smile), cover(oh), mouthO))) * front * (1.0 - blank);
   colour = mix(colour, vec3(0.22, 0.1, 0.04), ink);
-  colour = mix(colour, vec3(1.0), cover(glint) * front);
+  colour = mix(colour, vec3(1.0), cover(glint) * front * (1.0 - blank));
 
   // Behind the screen, from this eye, it shows only through the hole.
   vec3 seg = p - eye;
@@ -346,7 +371,10 @@ void main() {
   vec2 l = vec2(dot(q, screenRight), dot(q, screenUp));
   vec2 beyond = abs(l) - screenHalf;
   float hidden = cover(max(beyond.x, beyond.y)) * step(0.0, s) * step(s, 1.0);
-  if (holeRadius > 0.0) hidden *= 1.0 - cover(length(l - hole) - holeRadius);
+  if (holeHalf.x > 0.0) {
+    vec2 o = abs(l - hole) - holeHalf;
+    hidden *= 1.0 - cover(max(o.x, o.y));
+  }
 
   float a = inside * (1.0 - hidden);
   if (a <= 0.0) discard;
@@ -406,8 +434,13 @@ constexpr float kPinchOff = 0.035f;
 // How quickly the laser follows the finger, in seconds: a finger trembles, and
 // a cursor that trembles with it cannot be put on anything small.
 constexpr float kSmoothing = 0.045f;
-// The smiley: a little narrower than a phone.
+// The smiley: a little narrower than a phone. Seen through the screen's hole,
+// it is a plain ball this big at the camera, and the face floats in the hole,
+// just in front of the screen -- where the eyes are already focused -- this much
+// smaller than the smiley would look through it.
 constexpr float kSmileyRadius = 0.036f;
+constexpr float kBallRadius = 0.006f;
+constexpr float kFaceShrink = 0.7f;
 
 // Something the smiley does now and then -- its mouth going to an "o", its
 // eyebrows going up -- at random, so that talking to it looks like talking to
@@ -514,15 +547,25 @@ struct Session::State {
   // Where the camera filming you is, and the smiley there.
   bool         cameraKnown = false;
   V3           camera;
+  // The matched camera's axes in the room: right and down its picture, and
+  // the way it looks.
+  bool         cameraTurned = false;
+  V3           cameraRight, cameraDown, cameraAhead;
   V3           fingertip;   // as tracked this frame, for putting the camera there
   bool         fingertipKnown = false;
+  // Placing the camera: the screen gone, a small ball at the tip, where it
+  // was last seen.
+  bool         placingCamera = false;
+  V3           placingTip;
+  bool         placingTipKnown = false;
   std::mt19937 random{std::random_device{}()};
   Twitch       mouth, brows;
   double       lastTime = -1.0;
   // Where the line from the head to the camera crosses the screen, in the
   // screen's own metres, and how big a hole there lets the camera be seen.
   bool  holed = false;
-  float holeX = 0.0f, holeY = 0.0f, holeRadius = 0.0f;
+  float holeX = 0.0f, holeY = 0.0f, holeHalfX = 0.0f, holeHalfY = 0.0f;
+  float faceRadius = 0.0f;   // the face's, floating in the hole
 
   // **The controllers and the hands**: the right controller has a laser, the
   // left points only on the board, and a hand only at it. There is one
@@ -566,10 +609,12 @@ struct Session::State {
     bool pinched = false;   // the trigger, or the pinch
     bool side = false;      // the side button
     // A solid taken hold of: its index, how the hand faced and how the solid
-    // faced when it was taken. The hand's turn since is the solid's.
+    // faced when it was taken, and where in it the tip was. The hand's turn
+    // since is the solid's, and the cloud's point the tip was at stays at it.
     int           grab = -1;
     XrQuaternionf grabFrom{0.0f, 0.0f, 0.0f, 1.0f};
     XrQuaternionf grabTurn{0.0f, 0.0f, 0.0f, 1.0f};
+    float         grabAt[3] = {0.0f, 0.0f, 0.0f};
     // Where it meets the screen's plane, in the window's pixels.
     bool  aimed = false, onScreen = false;
     float x = 0.0f, y = 0.0f;
@@ -660,7 +705,7 @@ struct Session::State {
     for (const char* name : {"viewProjection", "eye", "centre", "faceRight", "faceUp",
                              "faceForward", "radius", "mouthO", "browRaise", "screenCentre",
                              "screenRight", "screenUp", "screenNormal", "screenHalf", "hole",
-                             "holeRadius"}) {
+                             "holeHalf", "blank"}) {
       smileyAt[name] = gl.GetUniformLocation(smiley, name);
     }
     return true;
@@ -875,20 +920,38 @@ struct Session::State {
   }
 
   void Place() {
-    // In front of the face, level: facing back along the way the head faces,
-    // turned only about the vertical, so a head tilted while re-centring does
-    // not tilt the screen. Its top edge just above the eyes.
-    const V3 position = From(headPose.position);
+    // In front of the face: facing back along the way the head faces, turned
+    // only about the vertical, so a head tilted while re-centring does not
+    // tilt the screen -- unless the camera is known: then square on to the
+    // line from the camera to the head, tilted as that line is, so the camera
+    // looks at it straight.
+    const V3   position = From(headPose.position);
+    const bool facesCamera = cameraKnown && Length(camera - position) > 0.1f;
     V3 forward = Rotate(headPose.orientation, {0.0f, 0.0f, -1.0f});
     forward.y = 0.0f;
+    if (facesCamera) forward = camera - position;
     if (Length(forward) < 1e-3f) forward = {0.0f, 0.0f, -1.0f};
     forward = Normalised(forward);
-    const V3 centre =
-        position + forward * kScreenAhead + V3{0.0f, kScreenAbove - kScreenTall * 0.5f, 0.0f};
-    // The quad shows its front along +z, which must face the viewer: -forward.
+    // The quad shows its front along +z, which must face the viewer: -forward,
+    // turned about the vertical and then tipped about its own x.
     const float yaw = std::atan2(-forward.x, -forward.z);
+    const float tip = std::asin(std::clamp(forward.y, -1.0f, 1.0f));
+    XrQuaternionf turned = Times(XrQuaternionf{0.0f, std::sin(yaw * 0.5f), 0.0f, std::cos(yaw * 0.5f)},
+                                 XrQuaternionf{std::sin(tip * 0.5f), 0.0f, 0.0f, std::cos(tip * 0.5f)});
+    // **Matched, parallel to the camera's picture**, so their edges agree:
+    // its front along the way the camera looks (at you), its up the picture's
+    // up, and so its right the picture's left -- it is seen from behind.
+    if (facesCamera && cameraTurned && Dot(cameraAhead, position - camera) > 0.0f) {
+      turned = FromAxes(cameraRight * -1.0f, cameraDown * -1.0f, cameraAhead);
+    }
+    // Facing the camera, its middle is on the line from the head to it, so the
+    // camera is behind the middle of the screen; else its top is just above
+    // the eyes.
+    const V3 up = Rotate(turned, {0.0f, 1.0f, 0.0f});
+    const V3 centre = position + forward * kScreenAhead +
+                      up * (facesCamera ? 0.0f : kScreenAbove - kScreenTall * 0.5f);
     screenPose.position = To(centre);
-    screenPose.orientation = {0.0f, std::sin(yaw * 0.5f), 0.0f, std::cos(yaw * 0.5f)};
+    screenPose.orientation = turned;
     placed = true;
   }
 
@@ -961,6 +1024,7 @@ struct Session::State {
           ray.grabFrom = ray.facing;
           const float* t = solids[k].turn;
           ray.grabTurn = {t[0], t[1], t[2], t[3]};
+          for (int i = 0; i < 3; ++i) ray.grabAt[i] = inside[i];
           break;
         }
       }
@@ -977,6 +1041,22 @@ struct Session::State {
         pointer->turn[1] = now.y;
         pointer->turn[2] = now.z;
         pointer->turn[3] = now.w;
+        // **The cloud goes with the hand**: the tip, in the cube turned as it
+        // now is, against where it took hold -- the difference is how far the
+        // cloud's middle moves, in half-edges, so the point it took hold of
+        // stays at the tip.
+        Solid turned = solids[static_cast<std::size_t>(ray.grab)];
+        turned.turn[0] = now.x;
+        turned.turn[1] = now.y;
+        turned.turn[2] = now.z;
+        turned.turn[3] = now.w;
+        const Standing at = Stand(turned);
+        if (at.stands) {
+          const float tip[3] = {from.x, from.y, from.z};
+          float       inside[3];
+          solid::Inside(at, tip, inside);
+          for (int i = 0; i < 3; ++i) pointer->moved[i] = ray.grabAt[i] - inside[i];
+        }
       }
 
       // A button pressed takes the pointer -- but taking hold of a solid is
@@ -1443,25 +1523,42 @@ struct Session::State {
   }
 
   // **A hole in the screen where the camera is behind it**, so it can be seen
-  // through it: where the line from the head to the camera crosses the screen,
-  // big enough for the smiley seen from there and for the eyes either side of
-  // the head. Only in the headset's copy of the screen; the window, and so the
-  // recording, never has it.
+  // through it: the one rectangle, for both eyes, holding the circle each eye
+  // sees the smiley through -- where the line from that eye to the camera
+  // crosses the screen, as big as the smiley seen from there. Only in the
+  // headset's copy of the screen; the window, and so the recording, never has
+  // it.
   void FindHole() {
     holed = false;
     if (!cameraKnown || !headKnown) return;
+    constexpr float kHalfEyes = 0.032f;   // half the eyes' spacing, metres
+    constexpr float kMargin = 0.006f;
+    const V3 side = Rotate(headPose.orientation, {1.0f, 0.0f, 0.0f}) * kHalfEyes;
     const V3 head = From(headPose.position);
     const V3 normal = ScreenNormal();
-    const float across = Dot(camera - head, normal);
-    if (std::fabs(across) < 1e-5f) return;
-    const float s = Dot(From(screenPose.position) - head, normal) / across;
-    if (s <= 0.0f || s >= 1.0f) return;   // the camera is not behind the screen
-    const V3 at = head + (camera - head) * s - From(screenPose.position);
-    holeX = Dot(at, ScreenRight());
-    holeY = Dot(at, ScreenUp());
-    holeRadius = kSmileyRadius * s + 0.035f * (1.0f - s) + 0.006f;
-    holed = std::fabs(holeX) < screenWidth * 0.5f + holeRadius &&
-            std::fabs(holeY) < screenHeight * 0.5f + holeRadius;
+    const V3 middle = From(screenPose.position);
+    float x0 = 1e9f, x1 = -1e9f, y0 = 1e9f, y1 = -1e9f;
+    for (const V3 eye : {head - side, head + side}) {
+      const float across = Dot(camera - eye, normal);
+      if (std::fabs(across) < 1e-5f) return;
+      const float s = Dot(middle - eye, normal) / across;
+      if (s <= 0.0f || s >= 1.0f) return;   // the camera is not behind the screen
+      const V3    at = eye + (camera - eye) * s - middle;
+      const float x = Dot(at, ScreenRight()), y = Dot(at, ScreenUp());
+      const float r = kSmileyRadius * s + kMargin;
+      x0 = std::min(x0, x - r);
+      x1 = std::max(x1, x + r);
+      y0 = std::min(y0, y - r);
+      y1 = std::max(y1, y + r);
+    }
+    holeX = (x0 + x1) * 0.5f;
+    holeY = (y0 + y1) * 0.5f;
+    holeHalfX = (x1 - x0) * 0.5f;
+    holeHalfY = (y1 - y0) * 0.5f;
+    holed = std::fabs(holeX) < screenWidth * 0.5f + holeHalfX &&
+            std::fabs(holeY) < screenHeight * 0.5f + holeHalfY;
+    // A little smaller than the smiley at the camera looked through it.
+    faceRadius = kFaceShrink * (holeHalfY - kMargin);
   }
 
   // The hole cut out of the screen's image: its colour and its alpha both
@@ -1475,7 +1572,8 @@ struct Session::State {
     if (!holed) return;
     const float x = (holeX / screenWidth + 0.5f) * static_cast<float>(width);
     const float y = (holeY / screenHeight + 0.5f) * static_cast<float>(height);
-    const float r = holeRadius / screenWidth * static_cast<float>(width);
+    const float rx = holeHalfX / screenWidth * static_cast<float>(width);
+    const float ry = holeHalfY / screenHeight * static_cast<float>(height);
     M4 pixels;   // the image's pixels to GL's -1..1
     pixels.m[0] = 2.0f / static_cast<float>(width);
     pixels.m[5] = 2.0f / static_cast<float>(height);
@@ -1483,16 +1581,16 @@ struct Session::State {
     pixels.m[12] = -1.0f;
     pixels.m[13] = -1.0f;
     pixels.m[15] = 1.0f;
-    const float vertices[] = {x - r, y - r, 0.0f, -1.0f, -1.0f, x + r, y - r, 0.0f, 1.0f, -1.0f,
-                              x + r, y + r, 0.0f, 1.0f,  1.0f,  x - r, y - r, 0.0f, -1.0f, -1.0f,
-                              x + r, y + r, 0.0f, 1.0f,  1.0f,  x - r, y + r, 0.0f, -1.0f, 1.0f};
+    const float vertices[] = {x - rx, y - ry, 0.0f, -1.0f, -1.0f, x + rx, y - ry, 0.0f, 1.0f, -1.0f,
+                              x + rx, y + ry, 0.0f, 1.0f,  1.0f,  x - rx, y - ry, 0.0f, -1.0f, -1.0f,
+                              x + rx, y + ry, 0.0f, 1.0f,  1.0f,  x - rx, y + ry, 0.0f, -1.0f, 1.0f};
     glViewport(0, 0, width, height);
     glEnable(GL_BLEND);
     gl.BlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
     gl.BlendFuncSeparate(GL_ZERO, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE_MINUS_SRC_ALPHA);
     gl.UseProgram(program);
     gl.UniformMatrix4fv(viewProjectionAt, 1, GL_FALSE, pixels.m);
-    gl.Uniform1f(diskAt, 1.0f);
+    gl.Uniform1f(diskAt, 4.0f);
     gl.Uniform4f(colourAt, 0.0f, 0.0f, 0.0f, 1.0f);
     gl.BindVertexArray(vertexArray);
     gl.BindBuffer(GL_ARRAY_BUFFER, buffer);
@@ -1500,23 +1598,36 @@ struct Session::State {
     glDrawArrays(GL_TRIANGLES, 0, 6);
   }
 
-  // One eye's smiley.
+  // One eye's smiley. With the camera behind the screen, a plain ball stands
+  // at the camera and the face floats in the hole, just in front of the screen,
+  // moving with it; otherwise the face is at the camera.
   void DrawSmiley(const XrView& view) {
     if (!cameraKnown || !headKnown) return;
+    if (holed) {
+      DrawBall(view, camera, kBallRadius, true);
+      const V3 middle = From(screenPose.position) + ScreenRight() * holeX + ScreenUp() * holeY;
+      DrawBall(view, middle + ScreenNormal() * (faceRadius + 0.004f), faceRadius, false);
+    } else {
+      DrawBall(view, camera, kSmileyRadius, false);
+    }
+  }
+
+  // A sphere impostor: the face, turned to the head, or (`blank`) none.
+  void DrawBall(const XrView& view, V3 centre, float radius, bool blank) {
     const M4 viewProjection = Multiply(Projection(view.fov, 0.02f, 50.0f), ViewOf(view.pose));
     // Facing the head, upright.
-    const V3 forward = Normalised(From(headPose.position) - camera);
+    const V3 forward = Normalised(From(headPose.position) - centre);
     V3 up = V3{0.0f, 1.0f, 0.0f} - forward * forward.y;
     up = Length(up) > 1e-3f ? Normalised(up) : V3{0.0f, 0.0f, 1.0f};
     const V3 right = Cross(up, forward);
     // A quad facing the eye, a little bigger than the sphere: seen from near,
     // a sphere's outline is wider than its radius.
-    const float big = kSmileyRadius * 1.35f;
+    const float big = radius * 1.35f;
     const V3 r = Rotate(view.pose.orientation, {1.0f, 0.0f, 0.0f}) * big;
     const V3 u = Rotate(view.pose.orientation, {0.0f, 1.0f, 0.0f}) * big;
     std::vector<float> vertices;
-    for (const V3 corner : {camera - r - u, camera + r - u, camera + r + u, camera - r - u,
-                            camera + r + u, camera - r + u}) {
+    for (const V3 corner : {centre - r - u, centre + r - u, centre + r + u, centre - r - u,
+                            centre + r + u, centre - r + u}) {
       vertices.insert(vertices.end(), {corner.x, corner.y, corner.z, 0.0f, 0.0f});
     }
     const auto at = [&](const char* name) { return smileyAt[name]; };
@@ -1524,20 +1635,23 @@ struct Session::State {
     gl.UseProgram(smiley);
     gl.UniformMatrix4fv(at("viewProjection"), 1, GL_FALSE, viewProjection.m);
     three("eye", From(view.pose.position));
-    three("centre", camera);
+    three("centre", centre);
     three("faceRight", right);
     three("faceUp", up);
     three("faceForward", forward);
-    gl.Uniform1f(at("radius"), kSmileyRadius);
+    gl.Uniform1f(at("radius"), radius);
+    gl.Uniform1f(at("blank"), blank ? 1.0f : 0.0f);
     gl.Uniform1f(at("mouthO"), mouth.Eased());
     gl.Uniform1f(at("browRaise"), brows.Eased());
     three("screenCentre", From(screenPose.position));
     three("screenRight", ScreenRight());
     three("screenUp", ScreenUp());
     three("screenNormal", ScreenNormal());
-    gl.Uniform2f(at("screenHalf"), screenWidth * 0.5f, screenHeight * 0.5f);
+    // No screen while placing the camera, so nothing hidden by it.
+    const float none = placingCamera ? -1.0f : 1.0f;
+    gl.Uniform2f(at("screenHalf"), none * screenWidth * 0.5f, none * screenHeight * 0.5f);
     gl.Uniform2f(at("hole"), holeX, holeY);
-    gl.Uniform1f(at("holeRadius"), holed ? holeRadius : 0.0f);
+    gl.Uniform2f(at("holeHalf"), holed ? holeHalfX : 0.0f, holed ? holeHalfY : 0.0f);
     gl.BindVertexArray(vertexArray);
     gl.BindBuffer(GL_ARRAY_BUFFER, buffer);
     gl.BufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(vertices.size() * sizeof(float)),
@@ -2118,10 +2232,19 @@ void Session::Recentre() {
   if (state_ && state_->headKnown) state_->Place();
 }
 
+void Session::PlacingCamera(bool on) {
+  if (!state_) return;
+  if (on && !state_->placingCamera) state_->placingTipKnown = false;
+  state_->placingCamera = on;
+}
+
 bool Session::PlaceCamera() {
-  if (!state_ || !state_->fingertipKnown) return false;
-  state_->camera = state_->fingertip;
-  state_->cameraKnown = true;
+  if (!state_) return false;
+  State& s = *state_;
+  if (!s.placingTipKnown && !s.fingertipKnown) return false;
+  s.camera = s.placingTipKnown ? s.placingTip : s.fingertip;
+  s.cameraKnown = true;
+  s.placingTipKnown = false;
   return true;
 }
 
@@ -2131,6 +2254,18 @@ bool Session::Camera(float position[3]) const {
   position[1] = state_->camera.y;
   position[2] = state_->camera.z;
   return true;
+}
+
+void Session::SetCameraTurn(const double rotation[9]) {
+  if (!state_) return;
+  const auto row = [&](int r) {
+    return V3{static_cast<float>(rotation[r * 3]), static_cast<float>(rotation[r * 3 + 1]),
+              static_cast<float>(rotation[r * 3 + 2])};
+  };
+  state_->cameraRight = row(0);
+  state_->cameraDown = row(1);
+  state_->cameraAhead = row(2);
+  state_->cameraTurned = true;
 }
 
 void Session::SetCamera(const float position[3]) {
@@ -2294,6 +2429,14 @@ bool Session::BeginFrame(int width, int height, Pointer* pointer) {
   s.windowWidth = width;
   s.windowHeight = height;
   s.Track(width, height, pointer);
+  if (s.placingCamera) {
+    // Nothing to point at: the screen is gone.
+    *pointer = {};
+    if (s.fingertipKnown) {
+      s.placingTip = s.fingertip;
+      s.placingTipKnown = true;
+    }
+  }
 
   // The smiley's mouth goes to an "o" every few seconds, for a moment, and its
   // eyebrows go up as often -- each on its own clock.
@@ -2368,7 +2511,8 @@ void Session::EndFrame(int width, int height, const DrawSolids& draw) {
         s.screenW = s.screenH = 0;
       }
     }
-    if (s.placed && s.screen != XR_NULL_HANDLE && s.Acquire(s.screen, s.screenImages) != 0) {
+    if (s.placed && !s.placingCamera && s.screen != XR_NULL_HANDLE &&
+        s.Acquire(s.screen, s.screenImages) != 0) {
       s.gl.BindFramebuffer(GL_READ_FRAMEBUFFER, 0);
       s.gl.BlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL_COLOR_BUFFER_BIT,
                            GL_NEAREST);
@@ -2416,10 +2560,11 @@ void Session::EndFrame(int width, int height, const DrawSolids& draw) {
       glDisable(GL_CULL_FACE);
       glDisable(GL_SCISSOR_TEST);
       glEnable(GL_BLEND);
-      s.DrawShadows(s.views[i]);
+      // Placing the camera, there is no screen, so nothing on or before it.
+      if (!s.placingCamera) s.DrawShadows(s.views[i]);
       std::vector<State::Standing> standing;
       std::vector<SolidView>       seen;
-      for (std::size_t k = 0; k < s.solids.size(); ++k) {
+      for (std::size_t k = 0; k < (s.placingCamera ? 0 : s.solids.size()); ++k) {
         const State::Standing at = s.Stand(s.solids[k]);
         if (!at.stands) continue;
         standing.push_back(at);
@@ -2440,11 +2585,15 @@ void Session::EndFrame(int width, int height, const DrawSolids& draw) {
       s.gl.BlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
       s.gl.BlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
       for (const State::Standing& at : standing) s.DrawEdges(s.views[i], at);
-      s.DrawRipples(s.views[i], s.lastTime);
-      s.DrawSmiley(s.views[i]);
+      if (s.placingCamera) {
+        if (s.placingTipKnown) s.DrawBall(s.views[i], s.placingTip, kBallRadius, true);
+      } else {
+        s.DrawRipples(s.views[i], s.lastTime);
+        s.DrawSmiley(s.views[i]);
+      }
       for (int side = 0; side < 2; ++side) s.DrawGrip(s.views[i], s.rays[side]);
       for (int side = 0; side < 2; ++side) s.DrawHand(s.views[i], side);
-      for (int side = 0; side < 2; ++side) {
+      for (int side = 0; side < 2 && !s.placingCamera; ++side) {
         s.DrawLaser(s.views[i], s.rays[side], side != s.active);
       }
       s.Release(eye.swapchain);

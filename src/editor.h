@@ -136,7 +136,11 @@ class Editor {
   void CloseMixed();
   void ComposeMixed(App& app, Target& target, bool waitForFace);
   void LookAround(const xr::Body& body, double source, App& app);
-  void DrawMixed(App& app, const xr::Body& body, Rectangle video, int frameWidth, int frameHeight);
+  // `mirrored`: the whole frame left for right, the phone's picture and what is
+  // drawn over it alike -- when the phone is behind the screen, so the canvas,
+  // seen from behind, reads the right way round and still moves with the rest.
+  void DrawMixed(App& app, const xr::Body& body, Rectangle video, int frameWidth, int frameHeight,
+                 bool mirrored);
   void NudgeLag(double by);
 
   // The timeline's geometry, and the monitor's.
@@ -327,7 +331,7 @@ class Editor {
   int               matteWhiteLoc_ = -1;
   double            lag_ = 0.0;   // seconds the phone's picture runs behind the room
   Shader            eyeShader_{};
-  int               eyePupilLoc_ = -1, eyeLidLoc_ = -1, eyeAspectLoc_ = -1;
+
   std::vector<double> blinks_;     // when each blink starts, in the recording's seconds
   // What the eyes are on, what is gaining on it and since when, and where the
   // pupils are -- carried from frame to frame.

@@ -68,8 +68,11 @@ const std::string& ToolPath() {
 bool ProbeInput(const std::string& input, int* width, int* height) {
   const std::string probe = FindTool("ffprobe");
   if (probe.empty()) return false;
+  // `-re` (paced reading) is ffmpeg's alone; ffprobe refuses the whole line.
+  std::string probed = input;
+  for (std::size_t at; (at = probed.find("-re ")) != std::string::npos;) probed.erase(at, 4);
   const std::string output = proc::Capture(
-      probe + " -v error " + input +
+      probe + " -v error " + probed +
       " -select_streams v:0 -show_entries stream=width,height -of default=noprint_wrappers=1");
   *width = std::atoi(Field(output, "width").c_str());
   *height = std::atoi(Field(output, "height").c_str());
@@ -269,9 +272,10 @@ bool Stream::Advance(double seconds) {
       haveFrame_ = true;
       changed = true;
     }
-    // Nothing has been shown yet: show the first frame there is rather than a
-    // blank window while the clock catches up with it.
-    if (!haveFrame_ && !queue_.empty()) {
+    // Nothing has been shown since the seek: show the first frame there is
+    // rather than a blank window, or a stale one, while the clock catches up
+    // with it.
+    if (currentTime_ < 0.0 && !queue_.empty()) {
       current_ = std::move(queue_.front().rgb);
       currentTime_ = queue_.front().time;
       queue_.pop_front();

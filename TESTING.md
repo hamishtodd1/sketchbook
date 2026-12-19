@@ -61,11 +61,11 @@ fits it.
 
 ## Desktop and the webcam -- about fifteen minutes
 
-- **A recording, start to finish, with the laptop's webcam.** Escape > Record,
-  type and talk for twenty seconds, clap once where the webcam can see, Escape >
-  Stop recording. Then `sketchbook.exe --edit <the folder in Videos\sketchbook>`:
-  the clap should land with what the canvas was doing, and the sound should be
-  there.
+- **The sound in time, with the headset's microphone.** With the laptop's
+  microphone it is now 80 ms late, which is fine; Virtual Desktop's goes over
+  Wi-Fi as well. Choose it, record, and knock the controllers together three
+  times, silent between, for Claude to measure. And in `--edit`, does the face
+  still feel behind the canvas while playing? (In the file it is not.)
 - **Smoothing a recording.** Record a minute of dragging knobs, carrying a
   window and panning (shakily, on purpose), then open it with `--edit`. On the
   *smoothing* lane under the keys, press high up somewhere in the middle: the
@@ -89,9 +89,42 @@ fits it.
 - **Back to panning after a zoom.** Hold the right side button and pan, add the
   left side button and zoom, let the left go: panning again. The same on a
   number line: its scroll, then its zoom, then its scroll.
-- **The smaller smiley.** 60% of the size it was; the hole is about three
-  quarters, since part of it is so each eye sees the whole face. Is it too
-  big a hole?
+- **Placing the camera by holding Ctrl+Shift+3.** While held: the screen,
+  lasers and volumes gone, a small ball at your fingertip (or controller tip)
+  following it. Let go with it on the webcam: the ball stays there.
+- **The screen faces the camera.** Hold Ctrl+Shift+3, let go with the
+  controller's tip on the webcam: a countdown from 4 at the top of the screen; put your head where
+  you will be, and at 0 the screen comes to you, square on to the line from the
+  webcam to your head (tilted, if the webcam is low), the webcam -- the hole --
+  in the middle of it. Ctrl+Shift+2 then does
+  the same. In a fresh VR session, before the camera is put, Ctrl+Shift+2 is
+  upright.
+- **The screen parallel to the camera's picture.** With the camera matched,
+  Ctrl+Shift+2 (or the countdown after Ctrl+Shift+3): record, and in `--edit`
+  the windows' edges should run with the video's edges, the camera still
+  behind the middle of the screen.
+- **"Record (no calibration!)"** in the Escape menu in VR until the camera is
+  put (Ctrl+Shift+3) and matched; then plain "Record".
+- **The headset with its front cut off.** In a mixed-reality recording: a very
+  light grey open pill where the headset is, its inside seen, the eyes at its
+  back where yours are, looking about and blinking. Turn your head side-on to
+  the webcam: the pill's wall hides the eyes and the real headset shows. Its
+  size and depth right?
+- **Scrubbing back in the editor.** Drag the playhead backwards slowly, then
+  fast: the webcam picture follows (a few pictures a second) and settles on
+  the right moment when you stop.
+- **The mixed-reality video mirrored.** Open a recording made with the camera
+  matched (`--edit "volume 2026-12-16 215615"`): you are mirrored, the writing
+  reads the right way round, and panning moves the writing, the cube and the
+  laser together.
+- **The eyes and the picture in time**: the picture now starts 120 ms later
+  than the room (measured). Do the eyes on the headset move with it? If not,
+  `[` / `]` (Shift: a tenth of a second); the note says how many ms, and later
+  recordings start there.
+- **The face floats in the hole.** With the camera put (Ctrl+Shift+3) and
+  behind the screen: a tiny plain ball (6 mm) at the camera, and the face, smaller,
+  in the middle of the rectangle just in front of the screen, moving with it as
+  you move your head. Easier to look at? The size right?
 - **Hands at the board.** With hand tracking on in the Quest's settings, put
   the controllers down for a few seconds, till it switches to hands: a grey
   stand-in of each hand should show. Raise a hand to the board:
@@ -114,7 +147,10 @@ fits it.
 - **Matching the camera to the room**, with the webcam as the camera. Escape >
   Match the camera to the room; pinch (or right trigger) at ten or more places the
   webcam can see -- near and far, high and low; the yellow dots should then sit on
-  your hand. Enter keeps it.
+  your hand. Enter keeps it. No cube should stand over the picture now, and the
+  words should talk of the trigger and the controller's tip while you hold the
+  controllers, of pinching and your fingertip with hands. The picture is
+  mirrored.
 - **A recording in VR, seen from the webcam.** Record a short session in the
   headset, turning a volume once. Open it with `--edit`: the webcam's picture
   with the board, the lasers and the eyes on the headset drawn over it from where

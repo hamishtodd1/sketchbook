@@ -599,6 +599,15 @@ The layout at the zoom is only drawn.
   AAC), its log in `camera.log`; stopping writes `q` to it, which is ffmpeg's own
   "finish the file". Devices are the first `-list_devices` names of each kind,
   or `settings::Value("camera"/"microphone")`.
+- **The sound is asked for in 50 ms pieces** (`-audio_buffer_size 50`). By
+  default a DirectShow microphone delivers half a second at a time, and each
+  piece is stamped as it arrives, so the sound was put up to half a second late:
+  measured with two controllers knocked together, the picture agreed with the
+  session's hands to a frame and the knock's sound came 0.6 s after (Virtual
+  Desktop's microphone, the headset's, over Wi-Fi). With 50 ms pieces, three
+  knocks on the laptop's own microphone came 74, 89 and 84 ms after the hands
+  met -- under the eighth of a second a late sound starts to show -- so nothing
+  is taken off.
 - **Keeping the two in time.** The session's header has `wallclock` (seconds
   since 1970 at its start); the capture stamps packets with the wall clock
   (`-use_wallclock_as_timestamps`), so its log's input `start:` is the wall-clock
@@ -1244,11 +1253,14 @@ shown. The canvas file records each window's points.
 - **What a box can define, on its rim** (`boxhelp.h`): `CodeBlock::Draw` offers
   `vizglsl::VizHelp(vizType)` (a function type's three, or a value type's eight,
   heads written with the box's type) or `vizglsl::WindowHelp()` while its rim
-  is hot and no button is down; `App` draws it after `resetview::Draw`, beside
+  is hot and no button is down; `App` draws it after the menu, beside
   the pointer and kept on screen, once the same box has been offered for
   `kDelay` (0.45 s). The text lives in `vizglsl.cpp` beside the standard names,
   raylib-free; backticks in it mark code, laid out in the code face, and a line
-  breaks only at a space.
+  breaks only at a space. The menu uses it too: it withdraws what the boxes
+  under it offered, and its Camera and Microphone rows offer what a click on
+  them does; while it is open the card is at the mouse, since the canvas's
+  pointer is nowhere then.
 - **Reset view** (`resetview.h`): drawn like the name (`windowname.h`): a
   window offers it as it draws (`resetview::Offer`, inside its name's hover
   test, which also counts the pointer on the button, `Over`, so reaching for it
@@ -1491,7 +1503,23 @@ shown. The canvas file records each window's points.
   The screen is placed 45 frames after the head is first tracked:
   Virtual Desktop's first poses put it on the floor. The screen is 49 cm ahead, its top 2 cm above
   the eyes and 44 cm tall, as wide as the window's shape makes it (`screenWidth`, set
-  each frame), turned only about the vertical. A ray meeting its plane below the
+  each frame), turned only about the vertical -- or, with the camera known,
+  along the head-to-camera line: turned about the vertical and then tipped
+  about its own x (`Place`), its middle 49 cm along that line, so the hole is
+  in the middle of the screen. Matched (`Session::SetCameraTurn`, given the
+  match's turn when it is kept and when VR starts with one in settings), the
+  screen's axes are the camera's: x its picture's left (`-rotation` row 0), y
+  its up (row 1 negated), z the way it looks (row 2) -- when that is towards
+  the head -- so the screen is parallel to the picture (`FromAxes`).
+  `Options::uncalibrated` (in VR, no camera put this session, or no match)
+  makes the menu's button read "Record (no calibration!)"; a button's label
+  too wide for it is set smaller. Ctrl+Shift+3 is held: pressed, `App::vrPlacing_` and
+  `Session::PlacingCamera(true)` -- no screen layer, no shadows, solids, lasers, ripples
+  or smiley, the pointer emptied, and the blank ball at the tip (`State::placingTip`, the
+  last place it was seen; the smiley shader's `screenHalf` negated so nothing hides it).
+  Let go (of any of the three), `PlaceCamera` puts the camera at that tip and sets
+  `App::vrPlaceAt_` four seconds on; the app draws the
+  countdown at the top of the window, and at it calls `Recentre`. A ray meeting its plane below the
   bottom edge is not `aimed` unless pressing -- the hands at the keyboard.
 - **One laser, and a hand on the board**: at the end of `Aim`, the tip's depth out
   of the board (smoothed origin, along the screen's normal) gives `inward`, 1
@@ -1537,8 +1565,14 @@ shown. The canvas file records each window's points.
   clicking (`Ray::grab`, not reported as `pinched`, not taking the pointer); the
   hand's turn since (controller aim pose, or the palm joint) is said in the
   screen's frame and put before the turn the solid had, and handed back as
-  `Pointer::grabbed`/`turn` for `VolumePanel::SetTurn`. The turn is part of the
-  canvas, so a recording keeps it.
+  `Pointer::grabbed`/`turn` for `VolumePanel::Hold`. **The cloud goes with the
+  hand**: where the tip was in the cube when it took hold (`Ray::grabAt`, cube
+  coordinates) less where it is now in the cube turned as it now is, is
+  `Pointer::moved`, in half-edges; `Hold` puts the function's argument at its
+  value when the hold began (`taking`, the first frame) plus that times the
+  span's half -- so the cloud's point that was at the tip is at it still, and
+  a turn is about the hand. The turn and the argument are part of the canvas,
+  so a recording keeps them.
 - **The room is the STAGE space** where the runtime has one (the boundary's
   floor, the same every session), else LOCAL; `RoomLasts` says which, and only
   a lasting room's camera position is written (`vrcamera x y z` in settings).
@@ -1550,10 +1584,18 @@ shown. The canvas file records each window's points.
   an "o", crossfaded), every edge `cover()`. Its mouth and eyebrows are
   `Twitch`es -- a wait, a hold, a seventh of a second's ease. It hides itself
   where the screen is between the eye and it, per eye, except inside the hole.
-- **The hole** is where the head-to-camera line crosses the screen, radius the
-  smiley's seen from there plus half an eye-spacing's parallax. Cut into the
+- **The hole** is the rectangle round two circles: where each eye's line to the
+  camera crosses the screen (the eyes 32 mm either side of the head, along its
+  right), each the smiley's radius seen from there plus 6 mm. The same for both
+  eyes, since it is cut into the one screen image; the smiley's shader hides it
+  outside the same rectangle (`holeHalf`). While there is a hole, `DrawSmiley`
+  draws two balls with the one impostor shader: a blank one (`blank`, no face)
+  of `kBallRadius` at the camera, and the face, `kFaceShrink` of the smiley's
+  radius seen through the hole, at the hole's middle and its own radius out
+  from the screen -- in front of it, so never hidden. Cut into the
   quad layer's image after the copy: alpha set to 1 everywhere (the window's
-  alpha is whatever its blending left), then a circle blended to nothing, so
+  alpha is whatever its blending left), then the rectangle (the laser
+  program's `disk` 4, its edge as coverage) blended to nothing, so
   the layer is premultiplied with `BLEND_TEXTURE_SOURCE_ALPHA`. The shader was
   looked at by drawing it in a throwaway raylib window; nothing in the app shows
   it without a headset.
@@ -1584,23 +1626,53 @@ shown. The canvas file records each window's points.
   the laser points; the frame frozen is taken 0.6 s later, if the fingertip has
   stayed within 1.5 cm. Kept, it is `vrcameramatch` in settings (the picture's
   aspect, then `calibrate::Write`) and `vrcamera.txt` in each VR recording. The
-  dev key `match` opens it without VR, to look at.
+  dev key `match` opens it without VR, to look at. The picture is drawn
+  mirrored (its source rectangle's width negated), so a mark's `u` is one less
+  the fraction across, and a projected point is drawn at one less its `u`.
+  **ffprobe refuses `-re`** -- the test picture's input has it -- so
+  `video::ProbeInput` takes it out. Its words follow the right
+  hand's kind in `Session::Snapshot` (a controller: the trigger and its tip,
+  where the laser starts; a hand: the pinch and the index fingertip). While it
+  is up the app hands the headset no solids, so no cube stands over the picture.
 - **Mixed reality in the editor** (`editor_mixed.cpp`): on when a recording has
   `vrcamera.txt`, a camera file and frames in VR. The canvas is laid out at the
   window size the recording was made at (the screen override) and drawn into a
   target of that size; the frame is the camera's video, fitted, and then the
   match as a GL camera -- rows y and z of its turn and place negated, since it
   looks down +z with y down -- drawn in that rectangle: the screen as a quad
-  (u reversed when seen from behind) **without its background**: the canvas is
+  as it stood **without its background**. With the phone behind the screen
+  (`ComposeMixed`'s `mirrored`), the frame is mirrored three ways at once: the
+  phone's picture drawn with its source width negated, the GL camera's x
+  (projection[0] and [8]) negated about the picture's middle, which the
+  viewport is, and a volume's film rectangle and its right ray taken from the
+  other side. The canvas is
   drawn twice, over black and over white (`App::SetBackdrop`, no dot grid), and
   the quad's shader takes the black one as premultiplied colour and one less
   the difference as coverage -- exact for text's edges and shadows, which a key
   colour would fringe. raylib lets go of a second texture whenever it flushes,
   so the white one is attached after the blend mode and the first texture; the laser as two triangles turned to the
-  phone, the eyes as quads with their own shader, far to near. The gaze keeps
+  phone, and the headset with its front cut off, far to near. **The headset is
+  one quad, its open front**: `kEyeFragment` takes each pixel's ray into the
+  headset's axes (x right, y up, z back), and follows it in from the front to
+  the nearer of the two eyeballs (each a ball met analytically, with coverage
+  at its rim; the iris and pupil as angles from its gaze, the lid the part
+  above `1 - 2 lid` along y) or else to the inside wall it leaves by (the
+  back, or the side: across, the pill is a stadium -- a box and two discs,
+  convex, so the ray leaves it when it leaves the last of the three; very
+  light grey, the back lighter, deeper a little darker). The quad is the
+  pill's bounding rectangle; outside the stadium is discarded, its edge as
+  coverage. A ray
+  that reaches the inside only through a side never crosses the front, so is
+  never drawn -- the walls hide the eyes from the side without being drawn
+  from outside, and with no depth buffer. The pill: 12.8 by 5.75 cm, its ends
+  half circles, from 3.7 cm ahead of the eyes to 0.8 cm behind (two thirds of
+  a headset's size, which looked too big), its middle 1 cm below the eyes --
+  the eyes just fit, a millimetre from its top; the eyes 3.1 cm either side of the
+  head and 4.4 cm up -- looked at, not measured. A ball's gaze is straight ahead turned by the pupil's offset
+  (0.55 of a unit each way). The gaze keeps
   what it is on until another candidate has been 4 degrees nearer for 0.25 s;
   the pupils follow over 45 ms; the blinks are drawn from a seeded generator, so
-  a render matches the monitor. `phonelag.txt` keeps the phone's lag. Tested on
+  a render matches the monitor. `phonelag.txt` keeps the phone's lag; nudging it also remembers it as `cameralag` in settings, which a recording with no `phonelag.txt` starts from; with neither, 120 ms. Measured by correlating how much the picture changes frame to frame with how fast the recorded head moves: this laptop's webcam ran 110 and 130 ms behind (two recordings with plenty of head movement; one with little gave a weak 30). Tested on
   a recording made by hand (`recording::Recorder` writing made-up bodies, ffmpeg
   a test video), since nothing else exercises it without a headset.
 - **Testing**: starting a session takes the headset's display over, so it is not
@@ -1612,7 +1684,10 @@ shown. The canvas file records each window's points.
 `ffmpeg` is asked for raw frames, read off a pipe on a worker thread into a
 **bounded** queue -- nothing decoded to disk, nothing held but the next few frames.
 Seeking restarts the child, so scrubbing asks for a seek every so often rather
-than every frame. `video.*` is raylib-free: it hands back bytes, and `media.cpp`
+than every frame. In the editor, the face's picture goes back only once the last
+seek has shown a frame -- scrubbing back asks for an earlier moment every frame,
+and a child restarted every frame never shows one -- and a seek's first frame
+is shown at once, even if it is a little later than asked. `video.*` is raylib-free: it hands back bytes, and `media.cpp`
 makes the texture. If `ffmpeg` is not on the path, the window says so. Crop
 handles sit inside the rim's grab band and clear of the transport.
 

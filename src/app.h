@@ -91,9 +91,10 @@ class App {
   //
   // From the Escape menu, or `--vr`. The window goes on showing the canvas; the
   // headset shows the same frame as a screen in the room, over passthrough, and
-  // a laser from the right index finger is the pointer, a pinch its button. F2
-  // puts the screen back in front of you; F3, with the fingertip on the phone
-  // filming you, says that is where the camera is (xr::Session::PlaceCamera).
+  // a laser from the right index finger is the pointer, a pinch its button.
+  // Ctrl+Shift+2 puts the screen back in front of you; Ctrl+Shift+3, held with
+  // the fingertip on the camera filming you and let go, says that is where the
+  // camera is (xr::Session::PlaceCamera).
   void StartVr();
   void StopVr();
   bool InVr() const { return vr_ != nullptr; }
@@ -533,6 +534,9 @@ class App {
   bool                                    vrPacing_ = false;   // the headset, not the monitor, times frames
   bool                                    vrPinchWasted_ = false;   // begun off the screen
   bool                                    vrPinched_ = false;       // the pinch, wherever it points
+  int                                     vrHeld_ = -1;             // the volume a hand held last frame
+  double                                  vrPlaceAt_ = 0.0;         // when the screen comes to the head; 0: not coming
+  bool                                    vrPlacing_ = false;       // Ctrl+Shift+3 held: placing the camera
   bool                                    vrSideWasted_ = false;    // a side button begun off the screen
   bool                                    devMouse_ = false;        // dev: `mouse:` keys hold the mouse
   bool                                    devMouseDown_ = false;

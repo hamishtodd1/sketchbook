@@ -1338,7 +1338,16 @@ him, and the canvas added to the phone's picture afterwards.
   after VR starts (the first moments' head can be anywhere), level, and
   Ctrl+Shift+2 puts it there again -- straight ahead of the way the head faces
   as the keys are pressed -- as does the headset's own recentring (holding its
-  system button). It does not follow the head. **Within reach, as a laptop's
+  system button). It does not follow the head. **Once the camera is known it
+  faces the camera**: pierced through its middle by the line from the camera to
+  the head -- the camera straight behind the middle of the screen, seen
+  through the hole there -- and, once the camera is matched, parallel to its
+  picture, turned as it is, so the windows' edges run with the video's; put
+  but not matched, square on to that line. Without a camera it is upright,
+  its top just above the eyes.
+- **Record says when a recording would have no mixed reality**: in VR, with the
+  camera not put this session or not matched, it reads "Record (no
+  calibration!)". **Within reach, as a laptop's
   is**: upright, a little beyond where the fingers rest typing, its top edge
   just above the eyes and its bottom edge level with the fingers; as wide as the
   window's shape makes that.
@@ -1397,9 +1406,12 @@ him, and the canvas added to the phone's picture afterwards.
   from each eye -- a place you look into, so it is looked into from where you
   are. Its window on the headset's screen is left blank, so the cube stands in
   front of nothing rather than in front of a picture of itself. **Put a hand (or
-  a controller's tip) inside it and press, and it is held**: it stays where it
-  stands and turns as the hand turns -- smoothed a little, since a turn
-  magnifies a tremble -- for as long as the press lasts. That is not a click.
+  a controller's tip) inside it and press, and it is held**: the cube stays where
+  it stands, and the cloud in it goes with the hand -- the point of it taken
+  hold of stays at the hand, and it turns as the hand turns, smoothed a little,
+  since a turn magnifies a tremble -- for as long as the press lasts. Moving it
+  is moving the function's argument, a value, so it compiles nothing. That is
+  not a click.
   Carried by its window's rim, it goes on standing in front of the window. Its turn is the window's turn: the window shows it as it would
   look from straight in front of the screen.
 - **The keyboard is the keyboard**, and VR's own keys are Ctrl+Shift and a
@@ -1411,12 +1423,19 @@ him, and the canvas added to the phone's picture afterwards.
 - **A smiley stands where the camera is**, for talking to: turned to the head,
   its mouth going to an "o" now and then and its eyebrows going up, at random,
   so talking to it looks like talking to somebody. For now the camera is put
-  there by touching the phone with the right index fingertip (or the right
-  controller's tip) and pressing Ctrl+Shift+3;
+  there by holding Ctrl+Shift+3 -- while it is held the screen is gone and a
+  small ball follows the right index fingertip (or the right controller's
+  tip) -- and letting go with the tip on the phone; then the screen counts four
+  seconds down on itself, for the head to get where it will be, and comes to
+  it, facing the camera, as Ctrl+Shift+2 would put it;
   it is not there when VR starts -- bringing it in is part of setting up, still
   to be designed.
 - **The screen has a hole where the camera is behind it**, just big enough to
-  see the camera and the smiley through. Only the headset's copy of the screen:
+  see the camera and the smiley through: one rectangle, the same for both eyes,
+  holding the circle each eye sees the smiley through. **Then the face floats in
+  the hole**, a little smaller, just in front of the screen and moving with the
+  hole, and the camera has only a small plain ball: eyes focused on the screen
+  found a face out at the camera hard to look at. Only the headset's copy of the screen:
   the window, the recording and the video never have it.
 
 - **A recording made in VR keeps the body**: where the head, the right hand
@@ -1424,8 +1443,9 @@ him, and the canvas added to the phone's picture afterwards.
 
 **Matching the camera to the room.** The phone stands still and is the
 recording's camera. *Match the camera to the room* (the Escape menu, in VR)
-shows its picture live, on the screen: you hold your right hand where it can
-see, keep it still, and pinch; the picture freezes a moment later, once the
+shows its picture live, on the screen -- mirrored, as a camera facing you is
+taken for a mirror: move your hand right and it moves right -- you hold your
+right hand where it can see, keep it still, and pinch; the picture freezes a moment later, once the
 phone has caught up, and you point at your fingertip in it and pinch on it. From
 six of those the camera is worked out -- where the phone is, which way it
 points, how wide it sees -- and again after each more, and the picture shows the
@@ -1440,14 +1460,23 @@ edited as mixed reality: the video is the phone's picture, whole, and over it,
 seen from where the phone was --
 - **the screen as the headset showed it**, the canvas laid out at the window's
   size -- **its boxes and windows alone, the canvas's background taken away**,
-  so you are seen between them, as if they were written on glass; from behind
-  they read the right way round, not as a mirror;
+  so you are seen between them, as if they were written on glass. **Filmed from
+  behind the screen, the whole video is mirrored** -- the picture of you and
+  everything over it -- so the writing reads the right way round and still
+  moves with the laser and the volumes; you are seen as in a mirror. (Turning
+  only the canvas round made it move against them.) Filmed from in front,
+  nothing is mirrored;
 - **the laser** from the right controller. **The hands are never shown**: a
   recording keeps only what the pointing used -- each index and middle
   fingertip, which way it faces, and whether either is pinching -- or a
   controller's aim and buttons;
-- **eyes on the headset**, in the video only: cartoon eyes with eyelids on its
-  front, until a 3D scan of a face can stand in. They look at whichever of the
+- **eyes in the headset**, in the video only: **the headset with its front cut
+  off** -- the obscuring pill, a headset's width and height with its ends
+  rounded, open at the front, its inside very light grey -- and at its back, where your eyes really are,
+  two cartoon eyeballs, each with its iris and pupil turned the way it looks
+  and a lid over its top. Its walls are seen only from inside, through the
+  opening, but still hide what is behind them, so from the side the eyes
+  cannot be seen. Until a 3D scan of a face can stand in. They look at whichever of the
   camera, the laser's dot, the caret and the middle of each box is nearest the
   way the head faces, and stay on it until another has been clearly nearer for
   a moment -- no flicking between two nearly as near. They blink now and then.

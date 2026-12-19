@@ -36,6 +36,9 @@ struct Options {
   bool        recording = false;
   // Whether the headset is showing the canvas (xr.h).
   bool        vr = false;
+  // In VR, with the camera not put this session (Ctrl+Shift+3) or not matched
+  // to the room: a recording would have no mixed reality, and Record says so.
+  bool        uncalibrated = false;
   // How a box is read: how many of a loop's passes a value shows, and whether a
   // value inside a function shows with no caret in the box. The person's, so
   // kept in their settings rather than with a canvas.

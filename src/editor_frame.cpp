@@ -114,10 +114,14 @@ void Editor::FaceFrame(double cameraTime, bool wait) {
   if (faceStream_ == nullptr) return;
   cameraTime = std::max(0.0, cameraTime);
   // A jump back, or a long way on, is a seek; anything else is the decoder
-  // carrying on.
-  if (faceAsked_ < 0.0 || cameraTime < faceAsked_ - 0.02 || cameraTime > faceAsked_ + 1.5) {
-    faceStream_->Seek(cameraTime);
-  }
+  // carrying on. Back means before the frame on show -- and while a seek has
+  // shown nothing yet, it is let finish: scrubbing back asks for an earlier
+  // moment every frame, and a decoder restarted every frame never shows one.
+  const double shown = faceStream_->CurrentTime();   // below 0 while a seek is pending
+  const bool   pending = shown < 0.0 && !faceStream_->Ended();
+  const bool   back = shown >= 0.0 ? cameraTime < shown - 0.02
+                                   : !pending && cameraTime < faceAsked_ - 0.02;
+  if (faceAsked_ < 0.0 || back || cameraTime > faceAsked_ + 1.5) faceStream_->Seek(cameraTime);
   faceAsked_ = cameraTime;
   bool changed = faceStream_->Advance(cameraTime);
   if (wait) {

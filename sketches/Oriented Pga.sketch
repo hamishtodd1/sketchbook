@@ -104,17 +104,18 @@ block -269.069 768.768 26 0 0 0 0 0 0 4
 >   // Tri start = l ^ vN; start = start / (start.e123);
 >   
 >   float copiesSqrt = sqrt(copies);
+>   float dropRadius = 0.3;
 >   vec2 xy = vec2( mod(copy, copiesSqrt), floor(copy / copiesSqrt)) - floor(copiesSqrt / 2.0);
 >   
 >   Even dq = toEven(vN * e2); dq.e += 1.;
 >   dq.e12 += dq.e == 0. ? 0. : 1.;
 >   dq = (1. + xy.x * b1 + xy.y * b2) * dq;
->   p = vec3FromTri( dq >> vec3ToTri(p * 0.4) );
+>   p = vec3FromTri( dq >> vec3ToTri(p * dropRadius) );
 >   p = v|v == 0. ? vec3(0.,0.,0.) : p;
 > }
-> 
+> vec4 frag(Una v, vec3 p, vec3 n, vec2 uv) { cutOutside(p); return sbLit(p, n); }
 end
-block 1306.91 807.206 26 0 0 0 0 0 0 5
+block 1537.54 807.206 26 0 0 0 0 0 0 5
 > Una a = e1;
 end
 axis 1 0 0 -0.919558 5.68445 1 1 0
@@ -128,9 +129,11 @@ ref 0 vec3FromTri:x
 ref 0 vec3FromTri:y
 ref 0 vec3FromTri:z
 ref 0 vec3FromTri:w
+axis 1 0 0 0.15 0.142857 2 1 0
+ref 2 vert:dropRadius
 shader 1 0 0 1 0 0 4 1
 space 2 1 0 0 0 -0.1 -1.12298 8.69975 1 1 1 OrientedPga 0 0 6
 point 0 e0
 point 0 randomUna
-space 2 0 1614.41 807.206 3 -2.01 -0.682981 17.223 1 1 1.98198 OrientedPga 0 0 6
+space 2 0 1998.8 807.206 3 -2.9 -0.802982 14.4514 1 1 1.98198 OrientedPga 0 0 6
 point 3 a

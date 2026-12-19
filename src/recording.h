@@ -144,4 +144,10 @@ class Recording {
   std::vector<Key>         keys_;
 };
 
+// Where recordings go: `Videos\sketchbook` in the home folder.
+std::string Folder();
+// A recording's folder as given to `--edit`: as it is if it is there, else by
+// that name in `Folder()` -- so the name alone will do.
+std::string Find(const std::string& given);
+
 }  // namespace sb::recording
